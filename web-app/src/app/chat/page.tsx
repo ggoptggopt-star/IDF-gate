@@ -301,6 +301,8 @@ function ChatContent() {
   // Helper: Identify teacher-specific messages
   const isTeacherMsg = (m: ChatMessage): boolean => {
     if (!m) return false;
+    // Messages containing request cards or student request codes are NOT teacher messages
+    if (m.requestCard || (m.text && /#GP-\d{4}-\d+/i.test(m.text))) return false;
     if (m.sender === 'teacher') return true;
     const idStr = String(m.id || '');
     if (
@@ -321,20 +323,12 @@ function ChatContent() {
     if (
       txt.includes('เมนูหลักอาจารย์') ||
       txt.includes('กลับสู่เมนูหลักอาจารย์') ||
-      txt.includes('ครูผู้สอน') ||
-      txt.includes('ครูที่ปรึกษา') ||
-      txt.includes('หัวหน้าแผนก') ||
-      txt.includes('งานปกครอง') ||
-      txt.includes('รองผู้อำนวยการ') ||
-      txt.includes('คุณอรรถเดช') ||
-      txt.includes('ครูประจำวิชา') ||
       txt.includes('รอดำเนินการในขั้นของท่าน') ||
-      txt.includes('สายพานการพิจารณาคำร้อง') ||
-      txt.includes('สายพานการอนุมัติ 5 ขั้นตอน') ||
+      txt.includes('การพิจารณาในขั้นของท่าน') ||
+      txt.includes('ผู้ช่วยประจำสายพานการพิจารณาคำร้อง') ||
       txt.includes('ตรวจสอบคิวรออนุมัติ') ||
       txt.includes('ติดตามนักเรียนที่อยู่นอกวิทยาลัย') ||
       txt.includes('สรุปรายงานคำร้องวันนี้') ||
-      txt.includes('การพิจารณาในขั้นของท่าน') ||
       txt.includes('คิวรออนุมัติ')
     ) {
       return true;
@@ -1579,6 +1573,21 @@ function ChatContent() {
           savedHistory = savedHistory.map((m) =>
             m.requestCard && m.requestCard.id === fresh.id ? { ...m, requestCard: fresh } : m
           );
+
+          const hasCard = savedHistory.some((m) => m.requestCard && m.requestCard.id === fresh.id);
+          if (!hasCard && (fresh.overall_status === 'pending' || fresh.overall_status === 'approved')) {
+            savedHistory.push({
+              id: `bot-restored-req-${fresh.id}`,
+              sender: 'bot',
+              text: `📋 ข้อมูลคำร้องล่าสุดของคุณ (#${fresh.request_code}) กำลังอยู่ระหว่างการพิจารณาในระบบครับ:`,
+              time: nowTime,
+              timestamp: Date.now(),
+              dateStr: todayStr,
+              poweredBy: 'Google Gemini AI',
+              requestCard: fresh,
+              options: [{ label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' }],
+            });
+          }
         }
 
         savedHistory = deduplicateDailyGreetings(savedHistory, todayStr);
