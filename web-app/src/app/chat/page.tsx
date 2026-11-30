@@ -270,6 +270,84 @@ function ChatContent() {
     if (savedKey) setGeminiApiKey(savedKey);
   }, []);
 
+  // Helper: Identify teacher-specific messages
+  const isTeacherMsg = (m: ChatMessage): boolean => {
+    if (!m) return false;
+    if (m.sender === 'teacher') return true;
+    const idStr = String(m.id || '');
+    if (
+      idStr.startsWith('teacher-') ||
+      idStr.startsWith('bot-teacher-') ||
+      idStr.startsWith('bot-queue-') ||
+      idStr.startsWith('bot-track-') ||
+      idStr.startsWith('bot-summary-') ||
+      idStr.startsWith('action-confirm-') ||
+      idStr.startsWith('incoming-alert-')
+    ) {
+      return true;
+    }
+    if (m.options && m.options.some((o) => o.actionValue && o.actionValue.startsWith('act_teacher_'))) {
+      return true;
+    }
+    const txt = m.text || '';
+    if (
+      txt.includes('เมนูหลักอาจารย์') ||
+      txt.includes('กลับสู่เมนูหลักอาจารย์') ||
+      txt.includes('ครูผู้สอน') ||
+      txt.includes('ครูที่ปรึกษา') ||
+      txt.includes('หัวหน้าแผนก') ||
+      txt.includes('งานปกครอง') ||
+      txt.includes('รองผู้อำนวยการ') ||
+      txt.includes('คุณอรรถเดช') ||
+      txt.includes('ครูประจำวิชา') ||
+      txt.includes('รอดำเนินการในขั้นของท่าน') ||
+      txt.includes('สายพานการพิจารณาคำร้อง') ||
+      txt.includes('สายพานการอนุมัติ 5 ขั้นตอน') ||
+      txt.includes('ตรวจสอบคิวรออนุมัติ') ||
+      txt.includes('ติดตามนักเรียนที่อยู่นอกวิทยาลัย') ||
+      txt.includes('สรุปรายงานคำร้องวันนี้') ||
+      txt.includes('การพิจารณาในขั้นของท่าน') ||
+      txt.includes('คิวรออนุมัติ')
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  // Helper: Identify student leave-request-specific messages
+  const isStudentLeaveMsg = (m: ChatMessage): boolean => {
+    if (!m) return false;
+    const txt = m.text || '';
+    if (
+      txt.includes('ผมคือน้องเกต AI ผู้ช่วยระบบขออนุญาตออกนอกวิทยาลัย') ||
+      txt.includes('ขออนุญาตออกนอกวิทยาลัย') ||
+      txt.includes('กรุณาเลือกหมวดหมู่') ||
+      txt.includes('หมวดหมู่: ') ||
+      txt.includes('ระบุพิกัดสถานที่ปลายทาง') ||
+      txt.includes('เลือกบนแผนที่ GPS') ||
+      txt.includes('ช่วงเวลาเดินทางในแผนที่') ||
+      txt.includes('ยินดีให้บริการครับ\nแตะเลือกเมนูด้านล่าง') ||
+      txt.includes('น้องเกต AI')
+    ) {
+      return true;
+    }
+    if (
+      m.options &&
+      m.options.some(
+        (o) =>
+          o.actionValue === 'act_leave' ||
+          o.actionValue.startsWith('cat_') ||
+          o.actionValue.startsWith('dest_') ||
+          o.actionValue.startsWith('time_') ||
+          o.actionValue.startsWith('attach_') ||
+          o.actionValue === 'confirm_send'
+      )
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   // Filter out any legacy mock messages, hardcoded dummy requests, or cross-role leaks
   const cleanLegacyMsgs = (list: ChatMessage[]): ChatMessage[] => {
     return list.filter((m) => {
@@ -282,29 +360,14 @@ function ChatContent() {
       if (idStr === 'welcome-greet' || idStr === 'welcome-options' || idStr === 'welcome-greet-fallback') return false;
       if (idStr.startsWith('welcome-greet-') || idStr.startsWith('welcome-options-')) return false;
 
-      // Filter out teacher greeting/cards from student view
+      // Filter out teacher messages from student view
       if (!isApprover && !isGuard) {
-        if (m.sender === 'teacher') return false;
-        if (m.text && (m.text.includes('ครูประจำวิชา') || m.text.includes('คุณอรรถเดช') || m.text.includes('รอดำเนินการในขั้นของท่าน'))) {
-          return false;
-        }
+        if (isTeacherMsg(m)) return false;
       }
 
-      // Filter out student greetings & leave request messages from teacher view
+      // Filter out student leave messages from teacher view
       if (isApprover) {
-        if (
-          m.text &&
-          (m.text.includes('ผมคือน้องเกต AI ผู้ช่วยระบบขออนุญาตออกนอกวิทยาลัย') ||
-            m.text.includes('ขออนุญาตออกนอกวิทยาลัย') ||
-            m.text.includes('กรุณาเลือกหมวดหมู่') ||
-            m.text.includes('หมวดหมู่: ') ||
-            m.text.includes('ระบุพิกัดสถานที่ปลายทาง') ||
-            m.text.includes('เลือกบนแผนที่ GPS') ||
-            m.text.includes('ช่วงเวลาเดินทางในแผนที่') ||
-            m.text.includes('ยินดีให้บริการครับ\nแตะเลือกเมนูด้านล่าง'))
-        ) {
-          return false;
-        }
+        if (isStudentLeaveMsg(m)) return false;
       }
 
       return true;
@@ -348,7 +411,7 @@ function ChatContent() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      if (localStorage.getItem('sgp_chat_clean_v10') !== 'true') {
+      if (localStorage.getItem('sgp_chat_clean_v15') !== 'true') {
         Object.keys(localStorage).forEach((key) => {
           if (key.startsWith('sgp_chat_history_')) {
             try {
@@ -356,14 +419,27 @@ function ChatContent() {
               if (raw) {
                 const parsed = JSON.parse(raw);
                 if (Array.isArray(parsed)) {
-                  const cleaned = cleanLegacyMsgs(parsed);
+                  const isKeyForTeacher =
+                    key.includes('teacher') ||
+                    key.includes('approver') ||
+                    key.includes('user-t-') ||
+                    key.includes('user-head-') ||
+                    key.includes('user-discipline-') ||
+                    key.includes('user-deputy-');
+                  const cleaned = parsed.filter((m: ChatMessage) => {
+                    if (isKeyForTeacher) {
+                      return !isStudentLeaveMsg(m);
+                    } else {
+                      return !isTeacherMsg(m);
+                    }
+                  });
                   localStorage.setItem(key, JSON.stringify(cleaned));
                 }
               }
             } catch {}
           }
         });
-        localStorage.setItem('sgp_chat_clean_v10', 'true');
+        localStorage.setItem('sgp_chat_clean_v15', 'true');
       }
     } catch {}
   }, []);
@@ -474,7 +550,7 @@ function ChatContent() {
         ...prev,
         {
           id: `teacher-menu-ret-${Date.now()}`,
-          sender: 'student',
+          sender: 'teacher',
           text: '🏠 กลับสู่เมนูหลักอาจารย์',
           time: nowTime,
           timestamp: Date.now(),
@@ -1184,14 +1260,14 @@ function ChatContent() {
 
   // Helper: Get active options for a message bubble
   // Rule: ONLY the latest message in the conversation displays buttons! Old messages are clean.
-  const getOptionsForMessage = (m: ChatMessage, index: number): ChatOption[] | null => {
+  const getOptionsForMessage = (m: ChatMessage, index: number, totalCount: number): ChatOption[] | null => {
     // Only render options on the very latest message
-    const isLatest = index === messages.length - 1;
+    const isLatest = index === totalCount - 1;
     if (!isLatest || m.sender !== 'bot') return null;
 
-    // Teacher / Approver role options
+    // Teacher / Approver role options: ONLY teacher options
     if (isApprover) {
-      if (m.options && m.options.length > 0) {
+      if (m.options && m.options.length > 0 && m.options.every((o) => o.actionValue.startsWith('act_teacher_'))) {
         return m.options;
       }
       return TEACHER_MENU_OPTIONS;
@@ -1199,8 +1275,11 @@ function ChatContent() {
 
     if (isGuard) return null;
 
-    // 1. If explicit options are attached
+    // Student view: MUST NEVER display teacher options!
     if (m.options && m.options.length > 0) {
+      if (m.options.some((o) => o.actionValue.startsWith('act_teacher_'))) {
+        return MAIN_MENU_OPTIONS;
+      }
       return m.options;
     }
 
@@ -1993,10 +2072,25 @@ function ChatContent() {
       {/* Messages Scroll Area */}
       <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
         <div className="w-full max-w-4xl mx-auto space-y-4">
-        {messages.map((m, index) => {
-          const prev = index > 0 ? messages[index - 1] : undefined;
-          const divider = getMessengerDivider(m, prev);
-          const activeOptions = getOptionsForMessage(m, index);
+        {(() => {
+          const cleaned = cleanLegacyMsgs(messages);
+          const effectiveMessages =
+            cleaned.length > 0
+              ? cleaned
+              : [
+                  createDailyGreeting(
+                    user,
+                    user?.role,
+                    pendingRequests.length,
+                    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    new Date().toISOString().split('T')[0]
+                  ),
+                ];
+
+          return effectiveMessages.map((m, index) => {
+            const prev = index > 0 ? effectiveMessages[index - 1] : undefined;
+            const divider = getMessengerDivider(m, prev);
+            const activeOptions = getOptionsForMessage(m, index, effectiveMessages.length);
 
           if (m.sender === 'student') {
             return (
@@ -2377,7 +2471,8 @@ function ChatContent() {
             </div>
           </React.Fragment>
         );
-      })}
+      });
+      })()}
 
         {/* Interactive Leaflet Map Picker inside chat */}
         {!isApprover && !isGuard && showMapPicker && (
