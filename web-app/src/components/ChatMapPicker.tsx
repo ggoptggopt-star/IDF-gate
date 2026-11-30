@@ -39,12 +39,15 @@ interface ChatMapPickerProps {
   initialEndTime?: string;
 }
 
-// Preset class time slots
+// Preset class time slots (Thai 24-hr format)
 const TIME_SLOT_PRESETS = [
-  { label: '🍱 พักเที่ยง', start: '12:00', end: '13:00' },
-  { label: '📚 ช่วงบ่าย', start: '13:00', end: '16:30' },
-  { label: '🌅 หลังเลิกเรียน', start: '16:30', end: '18:00' },
+  { label: '🍱 พักเที่ยง', sub: '12:00 - 13:00 น.', start: '12:00', end: '13:00', isReturn: 1 },
+  { label: '📚 ช่วงบ่าย', sub: '13:00 - 16:30 น.', start: '13:00', end: '16:30', isReturn: 1 },
+  { label: '🏠 กลับบ้านเลย', sub: 'ไม่กลับวิทยาลัย', start: '12:00', end: 'ไม่กลับ', isReturn: 0 },
 ];
+
+const THAI_HOURS = ['08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18'];
+const THAI_MINUTES = ['00', '10', '15', '20', '30', '40', '45', '50'];
 
 export default function ChatMapPicker({
   onSelect,
@@ -331,9 +334,12 @@ export default function ChatMapPicker({
     setSelectedSlotPreset(preset.label);
     setStartTime(preset.start);
     setEndTime(preset.end);
+    setIsReturn(preset.isReturn);
   };
 
   const distance = calcDistanceKm(OICEC_COLLEGE.lat, OICEC_COLLEGE.lng, selectedLat, selectedLng);
+  const [startH, startM] = (startTime || '12:00').split(':');
+  const [endH, endM] = (endTime === 'ไม่กลับ' ? ['13', '00'] : (endTime || '13:00').split(':'));
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200/90 shadow-md p-3.5 space-y-3 max-w-full text-xs">
@@ -530,56 +536,129 @@ export default function ChatMapPicker({
           </span>
         </div>
 
-        {/* Preset Time Slot Pills */}
-        <div className="flex items-center gap-1.5">
+        {/* Preset Time Slot Pills (Thai 24-hr clear pills) */}
+        <div className="grid grid-cols-3 gap-1.5">
           {TIME_SLOT_PRESETS.map((slot) => (
             <button
               key={slot.label}
               type="button"
               onClick={() => handleApplyPresetSlot(slot)}
-              className={`flex-1 py-1 px-1.5 rounded-xl text-[10px] font-semibold border transition-all cursor-pointer ${
+              className={`py-1.5 px-1 rounded-xl text-center border transition-all cursor-pointer flex flex-col items-center justify-center ${
                 selectedSlotPreset === slot.label
-                  ? 'bg-[#0077D7] text-white border-transparent shadow-xs'
+                  ? 'bg-[#0077D7] text-white border-transparent shadow-xs font-bold'
                   : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300'
               }`}
             >
-              {slot.label}
+              <span className="text-[11px] leading-tight">{slot.label}</span>
+              <span className={`text-[9px] mt-0.5 ${selectedSlotPreset === slot.label ? 'text-blue-100 font-normal' : 'text-slate-500'}`}>
+                {slot.sub}
+              </span>
             </button>
           ))}
         </div>
 
-        {/* Time Inputs */}
-        <div className="grid grid-cols-2 gap-2 bg-slate-50 p-2 rounded-2xl border border-slate-200">
+        {/* 24-Hour Thai Time Selectors */}
+        <div className="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
+          {/* Departure Time */}
           <div>
-            <label className="block text-[10px] text-slate-500 mb-0.5 font-medium">เวลาออก:</label>
-            <input
-              type="time"
-              value={startTime}
-              onChange={(e) => {
-                setStartTime(e.target.value);
-                setSelectedSlotPreset('');
-              }}
-              className="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 text-center focus:outline-none focus:border-[#0066CC]"
-            />
+            <label className="block text-[11px] text-slate-600 mb-1 font-bold flex items-center justify-between">
+              <span>เวลาที่ขอออก:</span>
+              <span className="text-[10px] text-blue-600 font-bold">{startTime} น.</span>
+            </label>
+            <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-xl px-2 py-1 shadow-2xs">
+              <select
+                value={startH}
+                onChange={(e) => {
+                  setStartTime(`${e.target.value}:${startM || '00'}`);
+                  setSelectedSlotPreset('');
+                }}
+                className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer text-center flex-1"
+              >
+                {THAI_HOURS.map((h) => (
+                  <option key={h} value={h}>{h}</option>
+                ))}
+              </select>
+              <span className="font-bold text-slate-400">:</span>
+              <select
+                value={startM}
+                onChange={(e) => {
+                  setStartTime(`${startH || '12'}:${e.target.value}`);
+                  setSelectedSlotPreset('');
+                }}
+                className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer text-center flex-1"
+              >
+                {THAI_MINUTES.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+              <span className="text-[10px] text-slate-500 font-medium shrink-0 ml-0.5">น.</span>
+            </div>
           </div>
+
+          {/* Return Time */}
           <div>
-            <label className="block text-[10px] text-slate-500 mb-0.5 font-medium">เวลาที่ต้องกลับ:</label>
-            <input
-              type="time"
-              value={endTime === 'ไม่กลับ' ? '' : endTime}
-              disabled={isReturn === 0}
-              placeholder={isReturn === 0 ? 'กลับบ้านเลย' : ''}
-              onChange={(e) => {
-                setEndTime(e.target.value);
-                setSelectedSlotPreset('');
-              }}
-              className="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 text-center disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:border-[#0066CC]"
-            />
+            <label className="block text-[11px] text-slate-600 mb-1 font-bold flex items-center justify-between">
+              <span>เวลาที่ต้องกลับ:</span>
+              <span className="text-[10px] text-blue-600 font-bold">
+                {isReturn === 0 ? 'กลับบ้านเลย' : `${endTime} น.`}
+              </span>
+            </label>
+            {isReturn === 0 ? (
+              <div className="w-full bg-slate-100 border border-slate-200 text-slate-500 rounded-xl px-2 py-1.5 text-center text-[11px] font-bold">
+                🏠 ไม่กลับเข้าวิทยาลัย
+              </div>
+            ) : (
+              <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-xl px-2 py-1 shadow-2xs">
+                <select
+                  value={endH}
+                  onChange={(e) => {
+                    setEndTime(`${e.target.value}:${endM || '00'}`);
+                    setSelectedSlotPreset('');
+                  }}
+                  className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer text-center flex-1"
+                >
+                  {THAI_HOURS.map((h) => (
+                    <option key={h} value={h}>{h}</option>
+                  ))}
+                </select>
+                <span className="font-bold text-slate-400">:</span>
+                <select
+                  value={endM}
+                  onChange={(e) => {
+                    setEndTime(`${endH || '13'}:${e.target.value}`);
+                    setSelectedSlotPreset('');
+                  }}
+                  className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer text-center flex-1"
+                >
+                  {THAI_MINUTES.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+                <span className="text-[10px] text-slate-500 font-medium shrink-0 ml-0.5">น.</span>
+              </div>
+            )}
           </div>
         </div>
 
+        {/* Thai Time Summary Badge */}
+        <div className="bg-blue-50/90 border border-blue-200/80 rounded-xl px-2.5 py-1.5 text-[11px] text-blue-900 flex items-center justify-between font-medium">
+          <div className="flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <span>
+              {isReturn === 1
+                ? `ขอออก ${startTime} น. ➔ กลับถึงวิทยาลัย ${endTime} น.`
+                : `ขอออก ${startTime} น. ➔ กลับบ้านเลย (ไม่ต้องกลับเข้าวิทยาลัย)`}
+            </span>
+          </div>
+          {isReturn === 1 && (
+            <span className="text-[10px] bg-blue-600 text-white px-2 py-0.5 rounded-full font-bold shrink-0">
+              ต้องกลับวิทยาลัย
+            </span>
+          )}
+        </div>
+
         {/* Return to College Toggle */}
-        <div className="flex items-center justify-between text-xs pt-1">
+        <div className="flex items-center justify-between text-xs pt-0.5">
           <span className="text-slate-600 font-medium text-[11px]">การเดินทางกลับ:</span>
           <div className="flex items-center gap-1">
             <button
@@ -590,7 +669,7 @@ export default function ChatMapPicker({
               }}
               className={`px-3 py-1 rounded-xl text-[11px] font-semibold transition-all cursor-pointer ${
                 isReturn === 1
-                  ? 'bg-[#0077D7] text-white shadow-xs'
+                  ? 'bg-[#0077D7] text-white shadow-xs font-bold'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -604,7 +683,7 @@ export default function ChatMapPicker({
               }}
               className={`px-3 py-1 rounded-xl text-[11px] font-semibold transition-all cursor-pointer ${
                 isReturn === 0
-                  ? 'bg-slate-700 text-white shadow-xs'
+                  ? 'bg-slate-700 text-white shadow-xs font-bold'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >

@@ -206,15 +206,31 @@ function ChatContent() {
 
   const getRoleTitle = (role?: string) => {
     switch (role) {
-      case 'subject_teacher': return 'ครูผู้สอน (ขั้นที่ 1)';
-      case 'advisor': return 'ครูที่ปรึกษา (ขั้นที่ 2)';
-      case 'department_head': return 'หัวหน้าแผนกวิชา (ขั้นที่ 3)';
-      case 'discipline': return 'งานปกครอง (ขั้นที่ 4)';
-      case 'deputy_director': return 'รองผู้อำนวยการ (ขั้นที่ 5)';
-      case 'admin': return 'ผู้ดูแลระบบ (Admin)';
+      case 'subject_teacher': return 'ครูผู้สอน';
+      case 'advisor': return 'ครูที่ปรึกษา';
+      case 'department_head': return 'หัวหน้าแผนกวิชา';
+      case 'discipline': return 'งานปกครอง';
+      case 'deputy_director': return 'รองผู้อำนวยการ';
+      case 'admin': return 'ผู้ดูแลระบบ';
       case 'guard': return 'รปภ. ประตู 1';
       default: return 'นักศึกษา';
     }
+  };
+
+  // Helper: Sanitize any role step parentheticals like (ครูผู้สอน (ขั้นที่ 1)) across all roles
+  const sanitizeMessageText = (txt?: string): string => {
+    if (!txt) return '';
+    return txt
+      .replace(/\s*ท่าน\s*\([^)]*?(?:ครู|ผู้สอน|ที่ปรึกษา|หัวหน้า|ปกครอง|ผู้อำนวยการ|ขั้นที่)[^)]*?\)/g, ' คุณ')
+      .replace(/ท่าน\s*\(ครูผู้สอน\s*\(ขั้นที่\s*\d+\)\)/g, 'คุณ')
+      .replace(/\s*\([^)]*?(?:ครูผู้สอน|ครูที่ปรึกษา|หัวหน้าแผนกวิชา|งานปกครอง|รองผู้อำนวยการ)\s*\(ขั้นที่\s*\d+\)\)/g, '')
+      .replace(/\s*\(ครูผู้สอน\s*\(ขั้นที่\s*\d+\)\)/g, '')
+      .replace(/\s*\(ครูที่ปรึกษา\s*\(ขั้นที่\s*\d+\)\)/g, '')
+      .replace(/\s*\(หัวหน้าแผนกวิชา\s*\(ขั้นที่\s*\d+\)\)/g, '')
+      .replace(/\s*\(งานปกครอง\s*\(ขั้นที่\s*\d+\)\)/g, '')
+      .replace(/\s*\(รองผู้อำนวยการ\s*\(ขั้นที่\s*\d+\)\)/g, '')
+      .replace(/\s*\(ขั้นที่\s*\d+\)/g, '')
+      .replace(/\s*ท่าน\s*\(/g, ' คุณ(');
   };
 
   const getRoleTitleForStep = (step: number) => {
@@ -380,6 +396,11 @@ function ChatContent() {
       }
 
       return true;
+    }).map((m) => {
+      if (m && typeof m.text === 'string') {
+        return { ...m, text: sanitizeMessageText(m.text) };
+      }
+      return m;
     });
   };
 
@@ -420,7 +441,7 @@ function ChatContent() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      if (localStorage.getItem('sgp_chat_clean_v17') !== 'true') {
+      if (localStorage.getItem('sgp_chat_clean_v19') !== 'true') {
         Object.keys(localStorage).forEach((key) => {
           if (key.startsWith('sgp_chat_history_')) {
             try {
@@ -435,20 +456,27 @@ function ChatContent() {
                     key.includes('user-head-') ||
                     key.includes('user-discipline-') ||
                     key.includes('user-deputy-');
-                  const cleaned = parsed.filter((m: ChatMessage) => {
-                    if (isKeyForTeacher) {
-                      return !isStudentLeaveMsg(m);
-                    } else {
-                      return !isTeacherMsg(m);
-                    }
-                  });
+                  const cleaned = parsed
+                    .filter((m: ChatMessage) => {
+                      if (isKeyForTeacher) {
+                        return !isStudentLeaveMsg(m);
+                      } else {
+                        return !isTeacherMsg(m);
+                      }
+                    })
+                    .map((m: ChatMessage) => {
+                      if (m && typeof m.text === 'string') {
+                        return { ...m, text: sanitizeMessageText(m.text) };
+                      }
+                      return m;
+                    });
                   localStorage.setItem(key, JSON.stringify(cleaned));
                 }
               }
             } catch {}
           }
         });
-        localStorage.setItem('sgp_chat_clean_v17', 'true');
+        localStorage.setItem('sgp_chat_clean_v19', 'true');
       }
     } catch {}
   }, []);
@@ -478,7 +506,7 @@ function ChatContent() {
     const isTargetApprover = (targetRole && targetRole !== 'student' && targetRole !== 'guard') || targetRole === 'admin';
 
     if (isTargetApprover) {
-      let greetText = `สวัสดีครับ ${getUserDisplayName(targetUser)} (${getRoleTitle(targetRole)}) 👋\nผมคือ AI ผู้ช่วยประจำสายพานการพิจารณาคำร้อง ยินดีให้บริการครับ`;
+      let greetText = `สวัสดีครับ ${getUserDisplayName(targetUser)} 👋\nผมคือ AI ผู้ช่วยประจำสายพานการพิจารณาคำร้อง ยินดีให้บริการครับ`;
       if (pendingCount > 0) {
         greetText += `\n\n📌 ขณะนี้มีคำร้องขออนุญาตออกนอกสถานศึกษารอดำเนินการในขั้นของ${getUserDisplayName(targetUser)} (${pendingCount} รายการ) ครับ\nท่านสามารถแตะเลือกเมนูด้านล่าง หรือพิมพ์ "อนุมัติ" ได้เลยครับ`;
       } else {
@@ -568,7 +596,7 @@ function ChatContent() {
         {
           id: `bot-teacher-menu-${Date.now()}`,
           sender: 'bot',
-          text: `ยินดีให้บริการครับ ${getUserDisplayName(user)} (${getRoleTitle(user?.role)}) สามารถแตะเลือกเมนูที่ต้องการ หรือพิมพ์สั่งงานได้เลยครับ:`,
+          text: `ยินดีให้บริการครับ ${getUserDisplayName(user)} สามารถแตะเลือกเมนูที่ต้องการ หรือพิมพ์สั่งงานได้เลยครับ:`,
           time: nowTime,
           timestamp: Date.now() + 50,
           dateStr: todayStr,
@@ -635,7 +663,7 @@ function ChatContent() {
           {
             id: `bot-queue-empty-${Date.now()}`,
             sender: 'bot',
-            text: `ขณะนี้ไม่มีคำร้องค้างรอการพิจารณาในขั้นของ${getUserDisplayName(user)} (${getRoleTitle(user?.role)}) ครับ 🎉\nหากมีคำร้องใหม่ยื่นเข้ามา ระบบจะส่งเสียงแจ้งเตือนและส่งคำร้องมาที่ห้องแชทนี้ทันทีครับ`,
+            text: `ขณะนี้ไม่มีคำร้องค้างรอการพิจารณาในขั้นของ${getUserDisplayName(user)} ครับ 🎉\nหากมีคำร้องใหม่ยื่นเข้ามา ระบบจะส่งเสียงแจ้งเตือนและส่งคำร้องมาที่ห้องแชทนี้ทันทีครับ`,
             time: nowTime,
             timestamp: Date.now() + 50,
             dateStr: todayStr,
@@ -1822,7 +1850,7 @@ function ChatContent() {
         {
           id: `bot-teacher-qa-${Date.now()}`,
           sender: 'bot',
-          text: `สวัสดีครับ ${getUserDisplayName(user)} (${getRoleTitle(user?.role)}) ผมคือน้องเกต AI ผู้ช่วยประจำสายพานการพิจารณาคำร้อง 🏫\n\nสามารถสั่งการด้วยการพิมพ์ เช่น:\n• "อนุมัติ" หรือ "ไม่อนุมัติ"\n• "ตรวจคิว" เพื่อดูรายการคำร้องที่รอการอนุมัติ\n• "ติดตามนักเรียน" หรือ "นักเรียนอยู่ไหน" เพื่อตรวจพิกัด GPS สด\n• "สรุปวันนี้" เพื่อดูภาพรวมสถิติการออกนอกวิทยาลัย\n\nหรือแตะเลือกปุ่มด่วนด้านล่างได้ทันทีครับ:`,
+          text: `สวัสดีครับ ${getUserDisplayName(user)} ผมคือน้องเกต AI ผู้ช่วยประจำสายพานการพิจารณาคำร้อง 🏫\n\nสามารถสั่งการด้วยการพิมพ์ เช่น:\n• "อนุมัติ" หรือ "ไม่อนุมัติ"\n• "ตรวจคิว" เพื่อดูรายการคำร้องที่รอการอนุมัติ\n• "ติดตามนักเรียน" หรือ "นักเรียนอยู่ไหน" เพื่อตรวจพิกัด GPS สด\n• "สรุปวันนี้" เพื่อดูภาพรวมสถิติการออกนอกวิทยาลัย\n\nหรือแตะเลือกปุ่มด่วนด้านล่างได้ทันทีครับ:`,
           time: nowTime,
           timestamp: Date.now() + 50,
           dateStr: new Date().toISOString().split('T')[0],
@@ -2013,7 +2041,7 @@ function ChatContent() {
                 <span className="text-[10px] text-emerald-400 font-medium">Online</span>
               </div>
               <p className="text-[10px] text-slate-300">
-                {isApprover ? `${getUserDisplayName(user)} (${getRoleTitle(user?.role)})` : 'ระบบขออนุญาต & ไม้กั้น AI (OICEC)'}
+                {isApprover ? getUserDisplayName(user) : 'ระบบขออนุญาต & ไม้กั้น AI (OICEC)'}
               </p>
             </div>
           </div>
@@ -2158,7 +2186,7 @@ function ChatContent() {
                   {/* Natural Chat Bubble */}
                   {m.text && (
                     <div className="bg-white text-slate-800 text-xs rounded-2xl rounded-tl-xs px-4 py-3 shadow-2xs border border-slate-100 leading-relaxed whitespace-pre-line">
-                      {m.text}
+                      {sanitizeMessageText(m.text)}
                       {m.poweredBy && (
                         <span className="block mt-1 text-[9px] text-[#0066CC] font-semibold opacity-75">
                           ✦ {m.poweredBy}
@@ -2365,7 +2393,7 @@ function ChatContent() {
                               user?.role === 'admin' || m.requestCard.current_step === userStep ? (
                                 <div className="space-y-1.5">
                                   <div className="text-[11px] text-blue-100 font-medium text-center">
-                                    รอดำเนินการในขั้นของท่าน ({getRoleTitle(user?.role)}):
+                                    รอดำเนินการในขั้นของ{getUserDisplayName(user)}:
                                   </div>
                                   <div className="grid grid-cols-2 gap-2">
                                     <button
