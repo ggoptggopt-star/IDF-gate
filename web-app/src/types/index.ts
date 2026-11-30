@@ -104,26 +104,31 @@ export interface LeaveRequest {
   step1_status?: string | null;
   step1_remark?: string | null;
   step1_acted_at?: string | null;
+  step1_approver_name?: string | null;
 
   step2_advisor_id?: string | null;
   step2_status?: string | null;
   step2_remark?: string | null;
   step2_acted_at?: string | null;
+  step2_approver_name?: string | null;
 
   step3_dept_head_id?: string | null;
   step3_status?: string | null;
   step3_remark?: string | null;
   step3_acted_at?: string | null;
+  step3_approver_name?: string | null;
 
   step4_discipline_id?: string | null;
   step4_status?: string | null;
   step4_remark?: string | null;
   step4_acted_at?: string | null;
+  step4_approver_name?: string | null;
 
   step5_deputy_id?: string | null;
   step5_status?: string | null;
   step5_remark?: string | null;
   step5_acted_at?: string | null;
+  step5_approver_name?: string | null;
 
   synced_to_gate: number;
   created_at: string;

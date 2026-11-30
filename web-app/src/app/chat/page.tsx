@@ -250,11 +250,14 @@ function ChatContent() {
 
   // Helper: Format user display name with "คุณ" according to user preferences
   const getUserDisplayName = (targetUser?: any): string => {
-    if (!targetUser?.full_name) return 'คุณ';
-    let name = String(targetUser.full_name).trim();
+    if (!targetUser) return 'คุณ';
+    const fullName = typeof targetUser === 'string' ? targetUser : targetUser?.full_name;
+    if (!fullName) return 'คุณ';
+    let name = String(fullName).trim();
     name = name.replace(/\s*\(.*?\)\s*/g, '').trim();
+    name = name.replace(/\s*วก\.องครักษ์\s*/g, '').trim();
     name = name.replace(/^(นาย|นางสาว|นาง|ครู|อาจารย์)\s*/, '').trim();
-    return `คุณ${name}`;
+    return name.startsWith('คุณ') ? name : `คุณ${name}`;
   };
 
   // Smart User Scrolling State
@@ -2274,6 +2277,103 @@ function ChatContent() {
                           <p className="text-[11px] text-blue-100 mt-0.5">
                             <span className="font-bold">สถานที่: </span>{m.requestCard.destination_name}
                           </p>
+                        )}
+                      </div>
+
+                      {/* 5-Step Visual Approval Pipeline Stepper (สายพานการพิจารณา 5 ขั้นตอน) */}
+                      <div className="bg-white/10 rounded-2xl p-3 border border-white/15 space-y-2.5">
+                        <div className="flex items-center justify-between border-b border-white/15 pb-1.5">
+                          <div className="text-[11px] font-bold text-white flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300" />
+                            <span>สายพานการพิจารณา 5 ขั้นตอน (5-Step Pipeline)</span>
+                          </div>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20 text-cyan-100">
+                            {m.requestCard.overall_status === 'approved'
+                              ? 'อนุมัติครบ 5 ขั้น ✓'
+                              : m.requestCard.overall_status === 'rejected'
+                              ? 'ไม่ผ่านการอนุมัติ ✕'
+                              : `ขั้นที่ ${m.requestCard.current_step}/5`}
+                          </span>
+                        </div>
+
+                        {/* Stepper Graphic with Progress Bar and Step Nodes */}
+                        <div className="relative pt-2 pb-1">
+                          {/* Background connector line */}
+                          <div className="absolute top-5 left-5 right-5 h-1 bg-white/20 rounded-full -translate-y-1/2" />
+                          {/* Active progress connector line */}
+                          <div
+                            className="absolute top-5 left-5 h-1 bg-gradient-to-r from-emerald-400 to-cyan-300 rounded-full -translate-y-1/2 transition-all duration-500"
+                            style={{
+                              width: m.requestCard!.overall_status === 'approved'
+                                ? 'calc(100% - 40px)'
+                                : `${Math.max(0, (m.requestCard!.current_step - 1) / 4) * 100}%`,
+                            }}
+                          />
+
+                          <div className="grid grid-cols-5 gap-1 relative z-10">
+                            {[
+                              { step: 1, title: 'ครูผู้สอน', name: getUserDisplayName(m.requestCard!.step1_approver_name || 'คุณอรรถเมธ ตะโกนา') },
+                              { step: 2, title: 'ครูที่ปรึกษา', name: getUserDisplayName(m.requestCard!.step2_approver_name || 'คุณธนพิสิษฐ์ ทาพา') },
+                              { step: 3, title: 'หัวหน้าแผนก', name: getUserDisplayName(m.requestCard!.step3_approver_name || 'คุณพัฒนา กลมพันธ์') },
+                              { step: 4, title: 'งานปกครอง', name: getUserDisplayName(m.requestCard!.step4_approver_name || 'คุณเจ้าหน้าที่งานปกครอง') },
+                              { step: 5, title: 'รอง ผอ.', name: getUserDisplayName(m.requestCard!.step5_approver_name || 'คุณชัยยศ มีสวัสดิ์') },
+                            ].map((st) => {
+                              const isDone = m.requestCard!.overall_status === 'approved' || st.step < m.requestCard!.current_step;
+                              const isCurrent = m.requestCard!.overall_status === 'pending' && st.step === m.requestCard!.current_step;
+                              const isRejected = m.requestCard!.overall_status === 'rejected' && st.step === m.requestCard!.current_step;
+
+                              return (
+                                <div key={st.step} className="flex flex-col items-center text-center">
+                                  <div
+                                    className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all shadow-sm ${
+                                      isDone
+                                        ? 'bg-emerald-500 text-white ring-2 ring-emerald-300'
+                                        : isCurrent
+                                        ? 'bg-amber-400 text-amber-950 ring-4 ring-amber-300/40 animate-pulse font-extrabold scale-110'
+                                        : isRejected
+                                        ? 'bg-rose-500 text-white ring-2 ring-rose-300'
+                                        : 'bg-white/20 text-white/60 border border-white/20'
+                                    }`}
+                                  >
+                                    {isDone ? '✓' : isRejected ? '✕' : isCurrent ? '⏳' : st.step}
+                                  </div>
+                                  <span className={`text-[10px] mt-1.5 font-bold leading-tight ${isCurrent ? 'text-amber-200' : isDone ? 'text-emerald-200' : 'text-white/70'}`}>
+                                    {st.title}
+                                  </span>
+                                  <span className="text-[9px] text-white/70 truncate max-w-[62px] leading-tight mt-0.5" title={st.name}>
+                                    {st.name}
+                                  </span>
+                                  <span className="text-[8px] mt-0.5 font-medium">
+                                    {isDone ? (
+                                      <span className="text-emerald-300 font-bold">ผ่านแล้ว</span>
+                                    ) : isCurrent ? (
+                                      <span className="text-amber-300 font-bold">รอพิจารณา</span>
+                                    ) : isRejected ? (
+                                      <span className="text-rose-300 font-bold">ไม่อนุมัติ</span>
+                                    ) : (
+                                      <span className="text-white/40">รอคิว</span>
+                                    )}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Current Step Status Callout Banner */}
+                        {m.requestCard!.overall_status === 'pending' && (
+                          <div className="bg-amber-500/20 border border-amber-400/40 rounded-xl p-2 text-center text-xs text-amber-100 flex items-center justify-center gap-1.5 mt-1">
+                            <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            <span>
+                              กำลังรอ <strong>{getUserDisplayName(
+                                m.requestCard!.current_step === 1 ? m.requestCard!.step1_approver_name || 'คุณอรรถเมธ ตะโกนา' :
+                                m.requestCard!.current_step === 2 ? m.requestCard!.step2_approver_name || 'คุณธนพิสิษฐ์ ทาพา' :
+                                m.requestCard!.current_step === 3 ? m.requestCard!.step3_approver_name || 'คุณพัฒนา กลมพันธ์' :
+                                m.requestCard!.current_step === 4 ? m.requestCard!.step4_approver_name || 'คุณเจ้าหน้าที่งานปกครอง' :
+                                'คุณชัยยศ มีสวัสดิ์'
+                              )}</strong> พิจารณาอนุมัติในขั้นที่ {m.requestCard!.current_step}/5 ({getRoleTitleForStep(m.requestCard!.current_step)})
+                            </span>
+                          </div>
                         )}
                       </div>
 

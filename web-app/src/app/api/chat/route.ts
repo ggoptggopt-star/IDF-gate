@@ -299,9 +299,37 @@ export async function POST(req: NextRequest) {
       apiKey,
     } = body;
 
+    const formatApproverName = (name?: string | null, def = 'คุณครู'): string => {
+      if (!name) return def;
+      let clean = name.replace(/\s*\(.*?\)\s*/g, '').trim();
+      clean = clean.replace(/\s*วก\.องครักษ์\s*/g, '').trim();
+      clean = clean.replace(/^(ครู|นาย|นางสาว|นาง)\s*/, '');
+      if (!clean.startsWith('คุณ')) {
+        clean = `คุณ${clean}`;
+      }
+      return clean;
+    };
+
     // Query active leave request for this student to answer status queries
     const activeReq = queryOne<LeaveRequest>(
-      `SELECT * FROM leave_requests WHERE student_id = ? ORDER BY created_at DESC LIMIT 1`,
+      `SELECT lr.*, 
+        u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name,
+        u1.full_name as step1_approver_name,
+        u2.full_name as step2_approver_name,
+        u3.full_name as step3_approver_name,
+        u4.full_name as step4_approver_name,
+        u5.full_name as step5_approver_name
+      FROM leave_requests lr
+      JOIN users u ON lr.student_id = u.id
+      LEFT JOIN class_groups cg ON u.class_group_id = cg.id
+      LEFT JOIN courses_schedule cs ON lr.course_id = cs.id
+      LEFT JOIN users u1 ON lr.step1_teacher_id = u1.id
+      LEFT JOIN users u2 ON lr.step2_advisor_id = u2.id
+      LEFT JOIN users u3 ON lr.step3_dept_head_id = u3.id
+      LEFT JOIN users u4 ON lr.step4_discipline_id = u4.id
+      LEFT JOIN users u5 ON lr.step5_deputy_id = u5.id
+      WHERE lr.student_id = ? 
+      ORDER BY lr.created_at DESC LIMIT 1`,
       [student_id]
     );
 
@@ -318,10 +346,19 @@ export async function POST(req: NextRequest) {
 
     let activeReqSummary = 'ไม่มีคำร้องที่เปิดใช้งานในขณะนี้';
     if (activeReq) {
+      const s1 = formatApproverName(activeReq.step1_approver_name, 'คุณอรรถเมธ ตะโกนา');
+      const s2 = formatApproverName(activeReq.step2_advisor_id ? activeReq.step2_approver_name : null, 'คุณธนพิสิษฐ์ ทาพา');
+      const s3 = formatApproverName(activeReq.step3_dept_head_id ? activeReq.step3_approver_name : null, 'คุณพัฒนา กลมพันธ์');
+      const s4 = formatApproverName(activeReq.step4_discipline_id ? activeReq.step4_approver_name : null, 'คุณเจ้าหน้าที่งานปกครอง');
+      const s5 = formatApproverName(activeReq.step5_deputy_id ? activeReq.step5_approver_name : null, 'คุณชัยยศ มีสวัสดิ์');
+
+      const stepApproverList = [s1, s2, s3, s4, s5];
+      const curApprover = stepApproverList[activeReq.current_step - 1] || 'คุณครู';
+
       const stepNames: Record<number, string> = {
         1: 'ครูผู้สอนประจำวิชา',
         2: 'ครูที่ปรึกษา',
-        3: 'หัวหน้าแผนกวิชา ทธด.',
+        3: 'หัวหน้าแผนกวิชา',
         4: 'เจ้าหน้าที่งานปกครอง',
         5: 'รองผู้อำนวยการ',
       };
@@ -333,16 +370,48 @@ export async function POST(req: NextRequest) {
         ? 'สแกนใบหน้าออกประตู 1 แล้ว ขณะนี้อยู่ระหว่างเดินทางนอกสถานศึกษา'
         : activeReq.overall_status === 'returned'
         ? 'เดินทางกลับเข้าวิทยาลัยและปิดรอบคำร้องเรียบร้อยแล้ว'
-        : `อยู่ในขั้นที่ ${activeReq.current_step}/5: รอ${stepNames[activeReq.current_step] || 'เจ้าหน้าที่'}พิจารณา`;
+        : `อยู่ในขั้นที่ ${activeReq.current_step}/5: กำลังรอ ${curApprover} (${stepNames[activeReq.current_step] || 'เจ้าหน้าที่'}) พิจารณา`;
+
+      const getStepLine = (st: number, title: string, name: string) => {
+        if (activeReq.overall_status === 'approved' || st < activeReq.current_step) {
+          return `${st}. ✓ ${title} (${name}) — อนุมัติแล้ว`;
+        }
+        if (activeReq.overall_status === 'pending' && st === activeReq.current_step) {
+          return `${st}. ⏳ ${title} (${name}) — กำลังรอการพิจารณา`;
+        }
+        if (activeReq.overall_status === 'rejected' && st === activeReq.current_step) {
+          return `${st}. ✕ ${title} (${name}) — ไม่อนุมัติ`;
+        }
+        return `${st}. ⚪ ${title} (${name}) — รอคิว`;
+      };
+
+      const isReturn = activeReq.is_return_required !== 0 && activeReq.allowed_end_time !== 'ไม่กลับ';
+      const returnDesc = isReturn ? `ต้องกลับเข้าวิทยาลัยภายใน ${activeReq.allowed_end_time} น.` : 'กลับบ้านเลย (ไม่กลับเข้าวิทยาลัย)';
 
       activeReqSummary = `คำร้องล่าสุด #${activeReq.request_code}:
-• สถานที่: ${activeReq.destination_name}
-• เหตุผล: ${activeReq.reason}
-• เวลาขอออก-กลับ: ${activeReq.allowed_start_time} - ${activeReq.allowed_end_time} น.
-• สถานะปัจจุบัน: ${statusDesc}`;
+• ผู้ขออนุญาต: ${activeReq.student_name || 'นักศึกษา'} (ชั้น ${activeReq.group_code || 'ปวส.2/1'})
+• วัตถุประสงค์/เหตุผล: ${activeReq.reason}
+• จุดหมายปลายทาง: ${activeReq.destination_name}
+• กำหนดเวลา: ออก ${activeReq.allowed_start_time} น. • ${returnDesc}
+• คาบเรียนที่ขอออก: '${activeReq.course_name || 'วิชาเรียนปกติ'}'
+• สถานะปัจจุบัน: ${statusDesc}
+• ผู้พิจารณาปัจจุบัน: ${curApprover}
+• ความคืบหน้าสายพาน 5 ขั้นตอน:
+${getStepLine(1, 'ครูผู้สอนประจำวิชา', s1)}
+${getStepLine(2, 'ครูที่ปรึกษา', s2)}
+${getStepLine(3, 'หัวหน้าแผนกวิชา', s3)}
+${getStepLine(4, 'เจ้าหน้าที่งานปกครอง', s4)}
+${getStepLine(5, 'รองผู้อำนวยการ', s5)}`;
     }
 
     const text = message.trim();
+    let createdRequest: LeaveRequest | null = null;
+    const isStatusQuery = /(สถานะคำร้อง|คำร้องถึงไหน|คำร้องอนุมัติยัง|อนุมัติยัง|คำร้องของฉัน|เช็คสถานะ|ผลการขอออก|ใบคำร้องถึงไหน|ถึงขั้นตอนไหน|ถึงไหนแล้ว|ขั้นตอนไหนแล้ว|อยู่ขั้นไหน|สถานะล่าสุด|ติดตามคำร้อง|สรุปรายละเอียดคำร้อง|สรุปคำร้อง|สรุปรายละเอียด|สรุปให้หน่อย)/i.test(text);
+
+    if (isStatusQuery && activeReq) {
+      createdRequest = activeReq;
+    }
+
     if (!text && !attachment_url && !skip_attachment) {
       return NextResponse.json({ success: false, error: 'กรุณากรอกข้อความหรือแนบไฟล์' }, { status: 400 });
     }
@@ -500,7 +569,7 @@ Slots ที่บันทึกไว้ก่อนหน้า: ${JSON.strin
    - "ขอออก": ห้ามใช้คำว่า "เช่น" ให้ถามปลายทางและช่วงเวลาออก โดยระบุทั้ง 3 ช่วงเวลาของวิทยาลัย (ช่วงเช้า 08:00 - 12:00 น., พักเที่ยง 12:00 - 13:00 น., หรือช่วงบ่าย 13:00 - 17:00 น.)
    - "ขอไปพบแพทย์ตามนัด": ห้ามเดาชื่อโรงพยาบาลเองเด็ดขาด! ให้ถามชื่อสถานพยาบาล หรือบอกให้ถ่ายรูปส่งใบนัดแพทย์มาให้ AI อ่าน
    - "ผู้ปกครองมารับกลับบ้านก่อนเวลา": ห้ามคิดแทนว่าไม่กลับเด็ดขาด! ต้องถามนักเรียนเสมอว่ากลับหรือไม่กลับ และถามเวลาออก พร้อมขอรูปแชทผู้ปกครอง
-   - "เช็คสถานะคำร้องล่าสุดของฉัน": ให้นำข้อมูลคำร้องล่าสุด (#GP-...) รายงานสถานที่ เวลา และขั้นตอนที่รอครูพิจารณาทันที
+   - "เช็คสถานะคำร้องล่าสุดของฉัน" หรือถามสถานะคำร้อง / ถึงขั้นตอนไหน / สรุปรายละเอียดคำร้อง: ให้นำข้อมูลคำร้องล่าสุด (#GP-...) มารายงานสรุปรายละเอียดให้ครบถ้วน ทั้งรหัสคำร้อง, จุดหมาย, เหตุผล, เวลาออก-กลับ, สถานะปัจจุบัน และแสดงสายพาน 5 ขั้นตอน (ครูผู้สอน, ครูที่ปรึกษา, หัวหน้าแผนก, งานปกครอง, รอง ผอ.) พร้อมบอกชื่อครูผู้พิจารณาในขั้นปัจจุบันให้ชัดเจน
    - "วิธีสแกนใบหน้าเปิดไม้กั้นประตู": อธิบายขั้นตอนการสแกนใบหน้า 468 จุด ที่ซุ้มประตู 1 อย่างถูกต้อง
 `;
 
@@ -573,7 +642,7 @@ Slots ที่บันทึกไว้ก่อนหน้า: ${JSON.strin
       const isQuickDoctor = /^(ขอไปพบแพทย์ตามนัด|ไปพบแพทย์ตามนัด|ขอไปหาหมอตามนัด|ไปพบแพทย์|หาหมอตามนัด)$/i.test(text);
       const isQuickParent = /^(ผู้ปกครองมารับกลับบ้านก่อนเวลา|ผู้ปกครองมารับ|แม่มารับ|พ่อมารับ|ผู้ปกครองมารับกลับบ้าน)$/i.test(text);
       const isQuickGate = /(วิธีสแกนใบหน้า|เปิดไม้กั้น|สแกนหน้าเปิดไม้กั้น|สแกนหน้ายังไง|ไม้กั้นเปิดยังไง)/i.test(text);
-      const isStatusQuery = /(สถานะคำร้อง|คำร้องถึงไหน|คำร้องอนุมัติยัง|อนุมัติยัง|คำร้องของฉัน|เช็คสถานะ|ผลการขอออก|ใบคำร้องถึงไหน|ถึงขั้นตอนไหน)/i.test(text);
+      const isStatusQuery = /(สถานะคำร้อง|คำร้องถึงไหน|คำร้องอนุมัติยัง|อนุมัติยัง|คำร้องของฉัน|เช็คสถานะ|ผลการขอออก|ใบคำร้องถึงไหน|ถึงขั้นตอนไหน|ถึงไหนแล้ว|ขั้นตอนไหนแล้ว|อยู่ขั้นไหน|สถานะล่าสุด|ติดตามคำร้อง|สรุปรายละเอียดคำร้อง|สรุปคำร้อง)/i.test(text);
       const isMorningQuery = /^(เช้า|ตอนเช้า|ช่วงเช้า)$/i.test(text) || /(เช้าออกได้|ออกตอนเช้า|ออกช่วงเช้า|ไปตอนเช้า|ตอนเช้าออก|ช่วงเช้าออก)/i.test(text);
       const isScheduleQuery = /(ออกตอนไหน|ออกได้ตอนไหน|ขอออกได้ตอนไหน|ออกได้เวลาไหน|ขอออกและกลับได้เวลาไหน|เวลาไหนบ้าง|เวลาอะไรบ้าง|มีเวลาอะไรบ้าง|มีเวลาไหน|ออกกี่โมงได้|ออกช่วงไหน|ตาราง|ตารางเรียน|ตารางเวลา|คาบเรียน|8:00|08:00|แปดโมง|กี่โมงถึงกี่โมง|ออกได้ช่วงไหน|กลับได้ช่วงไหน|มีช่วงเวลาไหน|ช่วงเวลาออก)/i.test(text);
       const isTimeQuery = /(กี่โมง|เวลาอะไร|เวลาเท่าไหร่|เวลากี่โมง|ตอนนี้กี่โมง|เวลานี้|กี่โมงละ|กี่โมงแล้ว|time)/i.test(text);
@@ -631,24 +700,67 @@ Slots ที่บันทึกไว้ก่อนหน้า: ${JSON.strin
       } else if (isStatusQuery) {
         let replyMsg = 'ขณะนี้คุณยังไม่มีคำร้องที่ยื่นในระบบครับ สามารถแจ้งขออนุญาตออกนอกวิทยาลัยกับน้องเกต AI ได้เลยครับ';
         if (activeReq) {
-          const stepNames: Record<number, string> = {
-            1: 'ครูผู้สอนประจำวิชา',
-            2: 'ครูที่ปรึกษา',
-            3: 'หัวหน้าแผนกวิชา ทธด.',
-            4: 'เจ้าหน้าที่งานปกครอง',
-            5: 'รองผู้อำนวยการ',
+          createdRequest = activeReq;
+          const s1Name = formatApproverName(activeReq.step1_approver_name, 'คุณอรรถเมธ ตะโกนา');
+          const s2Name = formatApproverName(activeReq.step2_approver_name, 'คุณธนพิสิษฐ์ ทาพา');
+          const s3Name = formatApproverName(activeReq.step3_approver_name, 'คุณพัฒนา กลมพันธ์');
+          const s4Name = formatApproverName(activeReq.step4_approver_name, 'คุณเจ้าหน้าที่งานปกครอง');
+          const s5Name = formatApproverName(activeReq.step5_approver_name, 'คุณชัยยศ มีสวัสดิ์');
+
+          const stepInfoList = [
+            { step: 1, title: 'ครูผู้สอนประจำวิชา', name: s1Name },
+            { step: 2, title: 'ครูที่ปรึกษา', name: s2Name },
+            { step: 3, title: 'หัวหน้าแผนกวิชา', name: s3Name },
+            { step: 4, title: 'เจ้าหน้าที่งานปกครอง', name: s4Name },
+            { step: 5, title: 'รองผู้อำนวยการ', name: s5Name },
+          ];
+
+          const curInfo = stepInfoList[activeReq.current_step - 1] || { title: 'เจ้าหน้าที่', name: 'คุณครู' };
+
+          const getStepLine = (st: number, title: string, name: string) => {
+            if (activeReq.overall_status === 'approved' || st < activeReq.current_step) {
+              return `${st}. ✓ ${title} (${name}) — อนุมัติแล้ว`;
+            }
+            if (activeReq.overall_status === 'pending' && st === activeReq.current_step) {
+              return `${st}. ⏳ ${title} (${name}) — กำลังรอการพิจารณา`;
+            }
+            if (activeReq.overall_status === 'rejected' && st === activeReq.current_step) {
+              return `${st}. ✕ ${title} (${name}) — ไม่อนุมัติ`;
+            }
+            return `${st}. ⚪ ${title} (${name}) — รอคิว`;
           };
+
           const statusDesc = activeReq.overall_status === 'approved'
-            ? 'อนุมัติครบทั้ง 5 ขั้นตอนแล้ว ✓ สามารถเดินไปสแกนใบหน้าที่กล้องประตู 1 เพื่อเปิดไม้กั้นได้เลยครับ'
+            ? 'อนุมัติครบทั้ง 5 ขั้นตอนแล้ว ✓ สามารถเดินไปสแกนใบหน้าที่กล้อง AI ประตู 1 เพื่อเปิดไม้กั้นได้เลยครับ'
             : activeReq.overall_status === 'rejected'
             ? 'คำร้องไม่ได้รับการอนุมัติครับ'
             : activeReq.overall_status === 'completed_exit'
             ? 'สแกนใบหน้าออกประตู 1 เรียบร้อยแล้ว ขณะนี้อยู่ระหว่างเดินทางนอกสถานศึกษาครับ'
             : activeReq.overall_status === 'returned'
             ? 'เดินทางกลับเข้าวิทยาลัยและปิดรอบคำร้องเรียบร้อยแล้วครับ'
-            : `กำลังรอการพิจารณาใน [ขั้นที่ ${activeReq.current_step}/5: ${stepNames[activeReq.current_step] || 'เจ้าหน้าที่'}] ครับ`;
+            : `กำลังรอการพิจารณาใน [ขั้นที่ ${activeReq.current_step}/5: ${curInfo.title}] กำลังรอ ${curInfo.name} พิจารณาอนุมัติครับ`;
 
-          replyMsg = `ข้อมูลคำร้องล่าสุดของคุณ (#${activeReq.request_code}):\n• 📍 สถานที่: ${activeReq.destination_name}\n• ⏰ เวลา: ${activeReq.allowed_start_time} - ${activeReq.allowed_end_time} น.\n• 📊 สถานะ: ${statusDesc}`;
+          const isReturn = activeReq.is_return_required !== 0 && activeReq.allowed_end_time !== 'ไม่กลับ';
+          const returnDesc = isReturn ? `ต้องกลับเข้าวิทยาลัยภายใน ${activeReq.allowed_end_time} น.` : 'กลับบ้านเลย (ไม่กลับเข้าวิทยาลัย)';
+
+          replyMsg = `📊 สรุปข้อมูลสถานะคำร้องล่าสุด (${activeReq.request_code}):
+
+📋 รายละเอียดคำร้อง:
+• ผู้ขออนุญาต: ${activeReq.student_name || 'นายอัครชา เปมะวิภาต'} (ชั้น ${activeReq.group_code || 'ปวส.2/1'})
+• วัตถุประสงค์/เหตุผล: ${activeReq.reason}
+• จุดหมายปลายทาง: ${activeReq.destination_name}
+• กำหนดเวลา: ออก ${activeReq.allowed_start_time} น. • ${returnDesc}
+• คาบเรียนที่ขอออก: '${activeReq.course_name || 'วิชาเรียนปกติ'}'
+
+⏳ สถานะปัจจุบัน:
+👉 ${statusDesc}
+
+📌 ความคืบหน้าสายพาน 5 ขั้นตอน:
+${getStepLine(1, 'ครูผู้สอนประจำวิชา', s1Name)}
+${getStepLine(2, 'ครูที่ปรึกษา', s2Name)}
+${getStepLine(3, 'หัวหน้าแผนกวิชา', s3Name)}
+${getStepLine(4, 'เจ้าหน้าที่งานปกครอง', s4Name)}
+${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
         }
 
         aiResult = {
@@ -888,7 +1000,6 @@ Slots ที่บันทึกไว้ก่อนหน้า: ${JSON.strin
     }
 
     // 3. If is_complete is true, query real timetable and create leave_requests record
-    let createdRequest: LeaveRequest | null = null;
     if (aiResult.is_complete && finalSlots.destination_name && finalSlots.allowed_start_time && finalSlots.allowed_end_time) {
       // Lookup student info
       const student = queryOne(`
@@ -950,23 +1061,64 @@ Slots ที่บันทึกไว้ก่อนหน้า: ${JSON.strin
         actualLeaveDate, finalSlots.allowed_start_time, finalSlots.allowed_end_time,
         finalSlots.is_return_required !== undefined ? finalSlots.is_return_required : 1,
         matchedCourse?.teacher_id || 'user-t-atthamed',
-        student?.advisor_teacher_id || 'user-t-atthamed',
+        student?.advisor_teacher_id || 'user-t-thanaphisit',
         student?.head_teacher_id || 'user-head-pattana',
         'user-discipline-01',
         'user-deputy-chaiyot'
       );
 
       createdRequest = (queryOne<LeaveRequest>(`
-        SELECT lr.*, u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name
+        SELECT lr.*, 
+          u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name,
+          u1.full_name as step1_approver_name,
+          u2.full_name as step2_approver_name,
+          u3.full_name as step3_approver_name,
+          u4.full_name as step4_approver_name,
+          u5.full_name as step5_approver_name
         FROM leave_requests lr
         JOIN users u ON lr.student_id = u.id
         LEFT JOIN class_groups cg ON u.class_group_id = cg.id
         LEFT JOIN courses_schedule cs ON lr.course_id = cs.id
+        LEFT JOIN users u1 ON lr.step1_teacher_id = u1.id
+        LEFT JOIN users u2 ON lr.step2_advisor_id = u2.id
+        LEFT JOIN users u3 ON lr.step3_dept_head_id = u3.id
+        LEFT JOIN users u4 ON lr.step4_discipline_id = u4.id
+        LEFT JOIN users u5 ON lr.step5_deputy_id = u5.id
         WHERE lr.id = ?
       `, newId)) || null;
 
-      const displayEndTime = finalSlots.allowed_end_time === 'ไม่กลับ' ? 'ไม่กลับ' : `${finalSlots.allowed_end_time} น.`;
-      aiResult.replyMessage = `รับเรื่องขออนุญาตเรียบร้อยครับ!\n📅 วันที่: ${actualLeaveDate} (เวลา ${finalSlots.allowed_start_time} - ${displayEndTime})\n📚 ผูกวิชา: '${matchedCourse?.course_name || 'การวิเคราะห์ข้อมูล'}' (ครูประจำวิชา: ${matchedCourse?.teacher_name || 'ครูอรรถเมธ ตะโกนา'})\nเลขที่คำร้อง: ${requestCode} ส่งเข้าคิวพิจารณา 5 ขั้นตอนแล้วครับ${finalSlots.attachment_path ? ' (แนบไฟล์เอกสารหลักฐานเรียบร้อย)' : ''}`;
+      const s1Name = formatApproverName(createdRequest?.step1_approver_name || matchedCourse?.teacher_name, 'คุณอรรถเมธ ตะโกนา');
+      const s2Name = formatApproverName(createdRequest?.step2_approver_name, 'คุณธนพิสิษฐ์ ทาพา');
+      const s3Name = formatApproverName(createdRequest?.step3_approver_name, 'คุณพัฒนา กลมพันธ์');
+      const s4Name = formatApproverName(createdRequest?.step4_approver_name, 'คุณเจ้าหน้าที่งานปกครอง');
+      const s5Name = formatApproverName(createdRequest?.step5_approver_name, 'คุณชัยยศ มีสวัสดิ์');
+
+      const isReturn = finalSlots.is_return_required !== 0 && finalSlots.allowed_end_time !== 'ไม่กลับ';
+      const returnDesc = isReturn ? `ต้องกลับเข้าวิทยาลัยภายใน ${finalSlots.allowed_end_time} น.` : 'กลับบ้านเลย (ไม่กลับเข้าวิทยาลัย)';
+
+      aiResult.replyMessage = `🎉 ยื่นคำร้องขออนุญาตออกนอกวิทยาลัยสำเร็จเรียบร้อยครับ!
+
+📋 รายละเอียดคำร้อง:
+• รหัสคำร้อง: ${requestCode}
+• ผู้ขออนุญาต: ${student?.full_name || 'นายอัครชา เปมะวิภาต'} (ชั้น ${createdRequest?.group_code || 'ปวส.2/1'})
+• วัตถุประสงค์/เหตุผล: ${finalSlots.reason || 'ธุระส่วนตัวจำเป็น'}
+• จุดหมายปลายทาง: ${finalSlots.destination_name}
+• กำหนดเวลา: ออก ${finalSlots.allowed_start_time} น. • ${returnDesc}
+• คาบเรียนที่ขอออก: '${matchedCourse?.course_name || 'วิชาเรียนปกติ'}'
+• หลักฐานประกอบ: ${finalSlots.attachment_path ? 'แนบภาพหลักฐานเรียบร้อย ✓' : 'ไม่มีหลักฐานแนบ'}
+
+⏳ สถานะการพิจารณา:
+👉 ขณะนี้อยู่ใน [ขั้นที่ 1/5: ครูผู้สอนประจำวิชา]
+กำลังรอ ${s1Name} พิจารณาอนุมัติคำร้องครับ
+
+📌 สายพานการพิจารณา 5 ขั้นตอน (Approval Pipeline):
+1. ⏳ ครูผู้สอนประจำวิชา (${s1Name}) — กำลังรอพิจารณา
+2. ⚪ ครูที่ปรึกษา (${s2Name}) — รอคิว
+3. ⚪ หัวหน้าแผนกวิชา (${s3Name}) — รอคิว
+4. ⚪ เจ้าหน้าที่งานปกครอง (${s4Name}) — รอคิว
+5. ⚪ รองผู้อำนวยการ (${s5Name}) — รอคิว
+
+💡 เมื่อผ่านการอนุมัติครบทั้ง 5 ขั้นตอนแล้ว ระบบจะส่งการแจ้งเตือนทันที และสามารถเดินไปสแกนใบหน้าที่กล้อง AI ซุ้มประตู 1 เพื่อเปิดไม้กั้นได้เลยครับ`;
 
       // Background push notification to Teacher Step 1 (works when browser is closed)
       const targetTeacherId = matchedCourse?.teacher_id || 'user-t-atthamed';

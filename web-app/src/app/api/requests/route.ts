@@ -15,11 +15,21 @@ export async function GET(req: NextRequest) {
         u.full_name as student_name,
         u.username as student_code,
         cg.group_code,
-        cs.course_name
+        cs.course_name,
+        u1.full_name as step1_approver_name,
+        u2.full_name as step2_approver_name,
+        u3.full_name as step3_approver_name,
+        u4.full_name as step4_approver_name,
+        u5.full_name as step5_approver_name
       FROM leave_requests lr
       JOIN users u ON lr.student_id = u.id
       LEFT JOIN class_groups cg ON u.class_group_id = cg.id
       LEFT JOIN courses_schedule cs ON lr.course_id = cs.id
+      LEFT JOIN users u1 ON lr.step1_teacher_id = u1.id
+      LEFT JOIN users u2 ON lr.step2_advisor_id = u2.id
+      LEFT JOIN users u3 ON lr.step3_dept_head_id = u3.id
+      LEFT JOIN users u4 ON lr.step4_discipline_id = u4.id
+      LEFT JOIN users u5 ON lr.step5_deputy_id = u5.id
       WHERE 1=1
     `;
     const params: any[] = [];
@@ -144,11 +154,21 @@ export async function POST(req: NextRequest) {
         u.full_name as student_name,
         u.username as student_code,
         cg.group_code,
-        cs.course_name
+        cs.course_name,
+        u1.full_name as step1_approver_name,
+        u2.full_name as step2_approver_name,
+        u3.full_name as step3_approver_name,
+        u4.full_name as step4_approver_name,
+        u5.full_name as step5_approver_name
       FROM leave_requests lr
       JOIN users u ON lr.student_id = u.id
       LEFT JOIN class_groups cg ON u.class_group_id = cg.id
       LEFT JOIN courses_schedule cs ON lr.course_id = cs.id
+      LEFT JOIN users u1 ON lr.step1_teacher_id = u1.id
+      LEFT JOIN users u2 ON lr.step2_advisor_id = u2.id
+      LEFT JOIN users u3 ON lr.step3_dept_head_id = u3.id
+      LEFT JOIN users u4 ON lr.step4_discipline_id = u4.id
+      LEFT JOIN users u5 ON lr.step5_deputy_id = u5.id
       WHERE lr.id = ?
     `, newId);
 
