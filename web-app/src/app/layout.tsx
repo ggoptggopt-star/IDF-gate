@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
-import DemoRoleSwitcher from '@/components/DemoRoleSwitcher';
 import BottomNav from '@/components/BottomNav';
 import PdpaGpsModal from '@/components/PdpaGpsModal';
 import NotificationManager from '@/components/NotificationManager';
@@ -25,9 +24,6 @@ export default function RootLayout({
       </head>
       <body className="antialiased bg-slate-900 min-h-screen text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900">
         <AuthProvider>
-          {/* Top Demo Bar for Easy Presentation & Grading */}
-          <DemoRoleSwitcher />
-
           {/* Web Push Notification Handler & Sound Alert Manager */}
           <NotificationManager />
 
