@@ -305,6 +305,17 @@ export async function POST(req: NextRequest) {
       [student_id]
     );
 
+    // Query student user info to address them by name
+    const studentUser = queryOne<any>(
+      `SELECT * FROM users WHERE id = ?`,
+      [student_id]
+    );
+    let studentDisplayName = 'คุณ';
+    if (studentUser?.full_name) {
+      const sName = String(studentUser.full_name).trim().replace(/^(นาย|นางสาว|นาง|ครู|อาจารย์)\s*/, '');
+      studentDisplayName = `คุณ${sName.split(' ')[0]}`;
+    }
+
     let activeReqSummary = 'ไม่มีคำร้องที่เปิดใช้งานในขณะนี้';
     if (activeReq) {
       const stepNames: Record<number, string> = {
@@ -439,6 +450,7 @@ export async function POST(req: NextRequest) {
 ข้อมูลระบบ Smart Gate Pass AI & วิทยาลัย:
 - วิทยาลัย: วิทยาลัยการอาชีพองครักษ์ (OICEC) สังกัด สอศ.
 - สาขางาน: เทคโนโลยีธุรกิจดิจิทัล ระดับ ปวส.2
+- ข้อมูลนักศึกษาที่กำลังสนทนาด้วย: ${studentDisplayName} (${studentUser?.full_name || 'นักศึกษา'}) -> ให้เรียกชื่อนักศึกษาว่า "${studentDisplayName}" เสมออย่างสุภาพและเป็นมิตร เช่น "สวัสดีครับ${studentDisplayName}", "รับทราบครับ${studentDisplayName}"
 - สายพานการพิจารณา 5 ขั้นตอน: 1.ครูผู้สอนประจำวิชา -> 2.ครูที่ปรึกษา -> 3.หัวหน้าแผนก ทธด. -> 4.งานปกครอง -> 5.รองผู้อำนวยการ
 - ฟังก์ชันหลัก: แชท AI ขออนุญาต (/chat), ซุ้มประตูไม้กั้นสแกนใบหน้า AI Gate (/gate), เช็คอินพิกัด GPS ถึงจุดหมาย (/chat และ /trip), โหมดติดตามการเดินทางสด (Live Trip Mode), การแจ้งเตือน Web Push แม้ปิดหน้าจอ
 

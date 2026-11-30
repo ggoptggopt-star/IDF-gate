@@ -232,6 +232,15 @@ function ChatContent() {
   const isApprover = userStep > 0 || user?.role === 'admin';
   const isGuard = user?.role === 'guard';
 
+  // Helper: Format user display name with "คุณ" according to user preferences
+  const getUserDisplayName = (targetUser?: any): string => {
+    if (!targetUser?.full_name) return 'คุณ';
+    let name = String(targetUser.full_name).trim();
+    name = name.replace(/\s*\(.*?\)\s*/g, '').trim();
+    name = name.replace(/^(นาย|นางสาว|นาง|ครู|อาจารย์)\s*/, '').trim();
+    return `คุณ${name}`;
+  };
+
   // Smart User Scrolling State
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const isUserNearBottomRef = useRef(true);
@@ -411,7 +420,7 @@ function ChatContent() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      if (localStorage.getItem('sgp_chat_clean_v15') !== 'true') {
+      if (localStorage.getItem('sgp_chat_clean_v17') !== 'true') {
         Object.keys(localStorage).forEach((key) => {
           if (key.startsWith('sgp_chat_history_')) {
             try {
@@ -439,7 +448,7 @@ function ChatContent() {
             } catch {}
           }
         });
-        localStorage.setItem('sgp_chat_clean_v15', 'true');
+        localStorage.setItem('sgp_chat_clean_v17', 'true');
       }
     } catch {}
   }, []);
@@ -469,11 +478,11 @@ function ChatContent() {
     const isTargetApprover = (targetRole && targetRole !== 'student' && targetRole !== 'guard') || targetRole === 'admin';
 
     if (isTargetApprover) {
-      let greetText = `สวัสดีครับ ${targetUser?.full_name || 'คุณครู'} (${getRoleTitle(targetRole)}) 👋\nผมคือ AI ผู้ช่วยประจำสายพานการพิจารณาคำร้อง ยินดีให้บริการครับ`;
+      let greetText = `สวัสดีครับ ${getUserDisplayName(targetUser)} (${getRoleTitle(targetRole)}) 👋\nผมคือ AI ผู้ช่วยประจำสายพานการพิจารณาคำร้อง ยินดีให้บริการครับ`;
       if (pendingCount > 0) {
-        greetText += `\n\n📌 ขณะนี้มีคำร้องขออนุญาตออกนอกสถานศึกษารอดำเนินการในขั้นของท่าน (${pendingCount} รายการ) ครับ\nท่านสามารถแตะเลือกเมนูด้านล่าง หรือพิมพ์ "อนุมัติ" ได้เลยครับ`;
+        greetText += `\n\n📌 ขณะนี้มีคำร้องขออนุญาตออกนอกสถานศึกษารอดำเนินการในขั้นของ${getUserDisplayName(targetUser)} (${pendingCount} รายการ) ครับ\nท่านสามารถแตะเลือกเมนูด้านล่าง หรือพิมพ์ "อนุมัติ" ได้เลยครับ`;
       } else {
-        greetText += `\n\n✓ ขณะนี้ไม่มีคำร้องค้างรอการพิจารณาครับ ท่านสามารถตรวจสอบคิว ติดตามนักเรียนที่กำลังอยู่นอกวิทยาลัย หรือดูสรุปรายงานได้เลยครับ`;
+        greetText += `\n\n✓ ขณะนี้ไม่มีคำร้องค้างรอการพิจารณาในขั้นของ${getUserDisplayName(targetUser)} ครับ ท่านสามารถตรวจสอบคิว ติดตามนักเรียนที่กำลังอยู่นอกวิทยาลัย หรือดูสรุปรายงานได้เลยครับ`;
       }
       return {
         id: `greet-${Date.now()}`,
@@ -491,7 +500,7 @@ function ChatContent() {
       return {
         id: `greet-${Date.now()}`,
         sender: 'bot',
-        text: `สวัสดีครับ ${targetUser?.full_name || 'เจ้าหน้าที่ รปภ.'} ประจำป้อมประตู 1 (วิทยาลัยการอาชีพองครักษ์) 👋\nระบบเชื่อมโยงข้อมูลคำร้องและกล้อง AI สแกนใบหน้าพร้อมทำงานครับ`,
+        text: `สวัสดีครับ ${getUserDisplayName(targetUser)} ประจำป้อมประตู 1 (วิทยาลัยการอาชีพองครักษ์) 👋\nระบบเชื่อมโยงข้อมูลคำร้องและกล้อง AI สแกนใบหน้าพร้อมทำงานครับ`,
         time: timeStr,
         timestamp: Date.now(),
         dateStr: todayStr,
@@ -503,7 +512,7 @@ function ChatContent() {
     return {
       id: `greet-${Date.now()}`,
       sender: 'bot',
-      text: `สวัสดีครับ คุณ ${targetUser?.full_name || 'นักศึกษา'} 👋\nผมคือน้องเกต AI ผู้ช่วยระบบขออนุญาตออกนอกวิทยาลัยและควบคุมไม้กั้นอัตโนมัติ ยินดีให้บริการครับ\nแตะเลือกเมนูด้านล่างหรือพิมพ์ข้อความคุยกับผมได้เลยครับ 🏫`,
+      text: `สวัสดีครับ ${getUserDisplayName(targetUser)} 👋\nผมคือน้องเกต AI ผู้ช่วยระบบขออนุญาตออกนอกวิทยาลัยและควบคุมไม้กั้นอัตโนมัติ ยินดีให้บริการครับ\nแตะเลือกเมนูด้านล่างหรือพิมพ์ข้อความคุยกับผมได้เลยครับ 🏫`,
       time: timeStr,
       timestamp: Date.now(),
       dateStr: todayStr,
@@ -559,7 +568,7 @@ function ChatContent() {
         {
           id: `bot-teacher-menu-${Date.now()}`,
           sender: 'bot',
-          text: `ยินดีให้บริการครับ ท่าน (${getRoleTitle(user?.role)}) สามารถแตะเลือกเมนูที่ต้องการ หรือพิมพ์สั่งงานได้เลยครับ:`,
+          text: `ยินดีให้บริการครับ ${getUserDisplayName(user)} (${getRoleTitle(user?.role)}) สามารถแตะเลือกเมนูที่ต้องการ หรือพิมพ์สั่งงานได้เลยครับ:`,
           time: nowTime,
           timestamp: Date.now() + 50,
           dateStr: todayStr,
@@ -626,7 +635,7 @@ function ChatContent() {
           {
             id: `bot-queue-empty-${Date.now()}`,
             sender: 'bot',
-            text: `ขณะนี้ไม่มีคำร้องค้างรอการพิจารณาในขั้นของท่าน (${getRoleTitle(user?.role)}) ครับ 🎉\nหากมีคำร้องใหม่ยื่นเข้ามา ระบบจะส่งเสียงแจ้งเตือนและส่งคำร้องมาที่ห้องแชทนี้ทันทีครับ`,
+            text: `ขณะนี้ไม่มีคำร้องค้างรอการพิจารณาในขั้นของ${getUserDisplayName(user)} (${getRoleTitle(user?.role)}) ครับ 🎉\nหากมีคำร้องใหม่ยื่นเข้ามา ระบบจะส่งเสียงแจ้งเตือนและส่งคำร้องมาที่ห้องแชทนี้ทันทีครับ`,
             time: nowTime,
             timestamp: Date.now() + 50,
             dateStr: todayStr,
@@ -647,7 +656,7 @@ function ChatContent() {
           {
             id: `bot-queue-intro-${Date.now()}`,
             sender: 'bot',
-            text: `พบคำร้องรอดำเนินการในขั้นของท่าน (${waitingForMe.length} รายการ) ครับ:\nท่านสามารถกดปุ่ม [✓ อนุมัติ] หรือ [✗ ไม่อนุมัติ] ที่การ์ดคำร้องด้านล่างได้ทันที:`,
+            text: `พบคำร้องรอดำเนินการในขั้นของ${getUserDisplayName(user)} (${waitingForMe.length} รายการ) ครับ:\nท่านสามารถกดปุ่ม [✓ อนุมัติ] หรือ [✗ ไม่อนุมัติ] ที่การ์ดคำร้องด้านล่างได้ทันที:`,
             time: nowTime,
             timestamp: Date.now() + 20,
             dateStr: todayStr,
@@ -788,7 +797,7 @@ function ChatContent() {
       const summaryText =
         `📊 สรุปรายงานคำร้องขออนุญาตออกนอกวิทยาลัย (ประจำวันที่ ${todayStr}):\n\n` +
         `• 📋 คำร้องทั้งหมดวันนี้: ${total} รายการ\n` +
-        `• ⏳ รอดำเนินการในระบบ: ${pending} รายการ (ในขั้นของท่าน: ${pendingRequests.length} รายการ)\n` +
+        `• ⏳ รอดำเนินการในระบบ: ${pending} รายการ (ในขั้นของ${getUserDisplayName(user)}: ${pendingRequests.length} รายการ)\n` +
         `• ✅ อนุมัติผ่านครบ 5 ขั้นแล้ว: ${approved} รายการ\n` +
         `• 🏠 รายงานตัวกลับถึงวิทยาลัยเรียบร้อย: ${returned} รายการ\n` +
         `• ❌ ไม่อนุมัติ / ปฏิเสธ: ${rejected} รายการ\n\n` +
@@ -1395,7 +1404,7 @@ function ChatContent() {
                 playNotificationSound();
                 newlyArrived.forEach((req) => {
                   sendSystemNotification({
-                    title: `🔔 มีคำร้องใหม่รอการอนุมัติในขั้นของท่าน`,
+                    title: `🔔 มีคำร้องใหม่รอการอนุมัติในขั้นของ${getUserDisplayName(user)}`,
                     body: `${req.student_name} (${req.student_code || 'นศ.'}) ขอออกนอกวิทยาลัย: ${req.reason || req.category}`,
                     url: '/chat',
                     tag: `incoming-pending-${req.id}`,
@@ -1406,7 +1415,7 @@ function ChatContent() {
                 const newBubbles: ChatMessage[] = newlyArrived.map((req) => ({
                   id: `incoming-alert-${req.id}-${Date.now()}`,
                   sender: 'bot',
-                  text: `🔔 **มีคำร้องใหม่รอการพิจารณาในขั้นของท่าน!**\nนักเรียน: **${req.student_name}** (${req.student_code || 'นศ.'})\nหมวดหมู่/เหตุผล: ${req.reason || req.category}\nจุดหมาย: ${req.destination_name || 'ไม่ระบุ'} (${req.allowed_start_time || '12:00'} - ${req.allowed_end_time || 'ไม่กลับ'} น.)`,
+                  text: `🔔 **มีคำร้องใหม่รอการพิจารณาในขั้นของ${getUserDisplayName(user)}!**\nนักเรียน: **${req.student_name}** (${req.student_code || 'นศ.'})\nหมวดหมู่/เหตุผล: ${req.reason || req.category}\nจุดหมาย: ${req.destination_name || 'ไม่ระบุ'} (${req.allowed_start_time || '12:00'} - ${req.allowed_end_time || 'ไม่กลับ'} น.)`,
                   time: nowTime,
                   timestamp: Date.now(),
                   dateStr: todayStr,
@@ -1753,7 +1762,7 @@ function ChatContent() {
             {
               id: `bot-no-req-${Date.now()}`,
               sender: 'bot',
-              text: 'ขณะนี้ไม่มีคำร้องที่ค้างรอการพิจารณาในขั้นของท่านแล้วครับ ขอบคุณครับ!',
+              text: `ขณะนี้ไม่มีคำร้องที่ค้างรอการพิจารณาในขั้นของ${getUserDisplayName(user)}แล้วครับ ขอบคุณครับ!`,
               time: nowTime,
               timestamp: Date.now() + 50,
               dateStr: new Date().toISOString().split('T')[0],
@@ -1813,7 +1822,7 @@ function ChatContent() {
         {
           id: `bot-teacher-qa-${Date.now()}`,
           sender: 'bot',
-          text: `สวัสดีครับคุณครู (${getRoleTitle(user?.role)}) ผมคือน้องเกต AI ผู้ช่วยประจำสายพานการพิจารณาคำร้อง 🏫\n\nท่านสามารถสั่งการด้วยการพิมพ์ เช่น:\n• "อนุมัติ" หรือ "ไม่อนุมัติ"\n• "ตรวจคิว" เพื่อดูรายการคำร้องที่รอการอนุมัติ\n• "ติดตามนักเรียน" หรือ "นักเรียนอยู่ไหน" เพื่อตรวจพิกัด GPS สด\n• "สรุปวันนี้" เพื่อดูภาพรวมสถิติการออกนอกวิทยาลัย\n\nหรือแตะเลือกปุ่มด่วนด้านล่างได้ทันทีครับ:`,
+          text: `สวัสดีครับ ${getUserDisplayName(user)} (${getRoleTitle(user?.role)}) ผมคือน้องเกต AI ผู้ช่วยประจำสายพานการพิจารณาคำร้อง 🏫\n\nสามารถสั่งการด้วยการพิมพ์ เช่น:\n• "อนุมัติ" หรือ "ไม่อนุมัติ"\n• "ตรวจคิว" เพื่อดูรายการคำร้องที่รอการอนุมัติ\n• "ติดตามนักเรียน" หรือ "นักเรียนอยู่ไหน" เพื่อตรวจพิกัด GPS สด\n• "สรุปวันนี้" เพื่อดูภาพรวมสถิติการออกนอกวิทยาลัย\n\nหรือแตะเลือกปุ่มด่วนด้านล่างได้ทันทีครับ:`,
           time: nowTime,
           timestamp: Date.now() + 50,
           dateStr: new Date().toISOString().split('T')[0],
@@ -2004,7 +2013,7 @@ function ChatContent() {
                 <span className="text-[10px] text-emerald-400 font-medium">Online</span>
               </div>
               <p className="text-[10px] text-slate-300">
-                {isApprover ? `${user?.full_name} (${getRoleTitle(user?.role)})` : 'ระบบขออนุญาต & ไม้กั้น AI (OICEC)'}
+                {isApprover ? `${getUserDisplayName(user)} (${getRoleTitle(user?.role)})` : 'ระบบขออนุญาต & ไม้กั้น AI (OICEC)'}
               </p>
             </div>
           </div>
