@@ -1721,7 +1721,14 @@ function ChatContent() {
     if (e) e.preventDefault();
 
     const userText = presetText !== undefined ? presetText : input.trim();
-    const attachUrl = overrideAttachmentUrl !== undefined ? overrideAttachmentUrl : selectedAttachmentUrl;
+    // Do not re-attach photo to confirmation messages
+    const isConfirming = /ยืนยัน/i.test(userText);
+    const attachUrl = isConfirming
+      ? undefined
+      : overrideAttachmentUrl !== undefined
+      ? overrideAttachmentUrl
+      : selectedAttachmentUrl;
+    setSelectedAttachmentUrl(null);
 
     if (!userText && !attachUrl && !skipAttachment) return;
     if (isSubmitting && !overrideAttachmentUrl) return;
@@ -2530,7 +2537,7 @@ function ChatContent() {
                 setCurrentSlots(updated);
                 setShowMapPicker(false);
                 if (loc.attachmentPath) {
-                  setSelectedAttachmentUrl(loc.attachmentPath);
+                  setSelectedAttachmentUrl(null);
                   setAskAttachmentNow(false);
                 } else {
                   setAskAttachmentNow(true);
