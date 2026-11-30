@@ -3,19 +3,20 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   MapPin,
-  Search,
   Crosshair,
   X,
   CheckCircle2,
   Clock,
-  ChevronDown,
   Loader2,
   AlertCircle,
   Layers,
-  Sparkles,
   Paperclip,
   Image as ImageIcon,
   Trash2,
+  ExternalLink,
+  Link as LinkIcon,
+  Navigation,
+  Sparkles,
 } from 'lucide-react';
 import { calcDistanceKm, OICEC_COLLEGE } from '@/lib/ongkharakLocations';
 
@@ -42,6 +43,58 @@ interface ChatMapPickerProps {
 const THAI_HOURS = ['08', '09', '10', '11', '12', '13', '14', '15', '16', '17'];
 const THAI_MINUTES = ['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55'];
 
+// Quick verified destinations in Ongkharak
+const QUICK_VERIFIED_PRESETS = [
+  {
+    name: 'เซเว่นอีเลฟเว่น สาขาหน้า วก.องครักษ์',
+    lat: 14.1095,
+    lng: 101.062,
+    address: 'หน้าวิทยาลัยการอาชีพองครักษ์',
+    isReturn: 1,
+    icon: '🏪',
+  },
+  {
+    name: 'โรงพยาบาลองครักษ์',
+    lat: 14.12075,
+    lng: 101.00185,
+    address: 'ถ.รังสิต-นครนายก ต.องครักษ์',
+    isReturn: 1,
+    icon: '🏥',
+  },
+  {
+    name: 'เซเว่นอีเลฟเว่น สาขา ปตท. องครักษ์ (กม.43)',
+    lat: 14.1209,
+    lng: 101.0182,
+    address: 'ในปั๊ม ปตท. องครักษ์ ถ.รังสิต-นครนายก',
+    isReturn: 1,
+    icon: '⛽',
+  },
+  {
+    name: 'เซเว่นอีเลฟเว่น สาขาตลาดองครักษ์',
+    lat: 14.12285,
+    lng: 101.00412,
+    address: 'สี่แยกตลาดองครักษ์',
+    isReturn: 1,
+    icon: '🏪',
+  },
+  {
+    name: 'เซเว่นอีเลฟเว่น สาขาหน้า มศว องครักษ์',
+    lat: 14.1065,
+    lng: 100.9841,
+    address: 'หน้า มศว องครักษ์ (คลอง 16)',
+    isReturn: 1,
+    icon: '🏪',
+  },
+  {
+    name: 'บ้านพักบุคลากร วิทยาลัยการอาชีพองครักษ์',
+    lat: 14.1085,
+    lng: 101.0618,
+    address: 'โซนบ้านพักบุคลากร/บ้านพักครู ในวิทยาลัย',
+    isReturn: 0,
+    icon: '🏠',
+  },
+];
+
 export default function ChatMapPicker({
   onSelect,
   onCancel,
@@ -59,15 +112,19 @@ export default function ChatMapPicker({
   const [startTime, setStartTime] = useState(initialStartTime);
   const [endTime, setEndTime] = useState(initialEndTime);
 
-  // Map layer: 'satellite' (Google Maps Hybrid) vs 'roadmap' (Google Maps Roads)
-  const [mapLayer, setMapLayer] = useState<'satellite' | 'roadmap'>('satellite');
+  // Road distance and travel duration via OSRM
+  const [roadDistKm, setRoadDistKm] = useState<number>(() =>
+    calcDistanceKm(OICEC_COLLEGE.lat, OICEC_COLLEGE.lng, initialLat || OICEC_COLLEGE.lat, initialLng || OICEC_COLLEGE.lng)
+  );
+  const [roadDurationText, setRoadDurationText] = useState<string>('ประมาณ 1 นาที');
 
-  // Search state
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isSearching, setIsSearching] = useState(false);
-  const [searchResults, setSearchResults] = useState<any[]>([]);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [aiInterpretation, setAiInterpretation] = useState<string | null>(null);
+  // Google Maps link input state
+  const [googleMapsUrl, setGoogleMapsUrl] = useState('');
+  const [isLoadingLocation, setIsLoadingLocation] = useState(false);
+  const [resolveError, setResolveError] = useState<string | null>(null);
+
+  // Map layer: 'satellite' vs 'roadmap'
+  const [mapLayer, setMapLayer] = useState<'satellite' | 'roadmap'>('satellite');
 
   // Evidence Attachment state
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null);
@@ -78,10 +135,64 @@ export default function ChatMapPicker({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<any>(null);
   const markerRef = useRef<any>(null);
+  const collegeMarkerRef = useRef<any>(null);
+  const polylineRef = useRef<any>(null);
   const tileLayerRef = useRef<any>(null);
-  const searchTimeoutRef = useRef<any>(null);
 
-  // Initialize Google Maps in Leaflet safely on client
+  // Draw road route polyline on Leaflet map
+  const drawRouteOnMap = async (coords: [number, number][]) => {
+    if (!mapInstanceRef.current || !coords || coords.length === 0) return;
+    const L = await import('leaflet');
+
+    if (polylineRef.current) {
+      mapInstanceRef.current.removeLayer(polylineRef.current);
+      polylineRef.current = null;
+    }
+
+    const polyline = L.polyline(coords, {
+      color: '#0077D7',
+      weight: 5,
+      opacity: 0.9,
+      lineCap: 'round',
+      lineJoin: 'round',
+    }).addTo(mapInstanceRef.current);
+
+    polylineRef.current = polyline;
+
+    // Fit view to include college and destination smoothly
+    mapInstanceRef.current.fitBounds(polyline.getBounds(), {
+      padding: [35, 35],
+      maxZoom: 16,
+    });
+  };
+
+  // Fetch real road route from OSRM
+  const fetchRoadRoute = async (destLat: number, destLng: number) => {
+    try {
+      const res = await fetch('/api/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userLat: OICEC_COLLEGE.lat,
+          userLng: OICEC_COLLEGE.lng,
+          destLat,
+          destLng,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.route) {
+        setRoadDistKm(data.route.distanceKm);
+        setRoadDurationText(data.route.durationText);
+        if (data.route.geometry && data.route.geometry.length > 0) {
+          drawRouteOnMap(data.route.geometry);
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch road route:', e);
+    }
+  };
+
+  // Initialize Map in Leaflet on client
   useEffect(() => {
     let isMounted = true;
 
@@ -121,8 +232,29 @@ export default function ChatMapPicker({
 
       tileLayerRef.current = tileLayer;
 
-      // Custom red marker pin
-      const redPinIcon = L.divIcon({
+      // 1. College Gate 1 Icon (Start Point)
+      const collegeIcon = L.divIcon({
+        className: 'college-pin',
+        html: `
+          <div style="position: relative; width: 32px; height: 32px; transform: translate(-50%, -50%);">
+            <div style="width: 32px; height: 32px; background: #0077D7; border: 2.5px solid #FFFFFF; border-radius: 50%; box-shadow: 0 3px 6px rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; font-size: 16px;">
+              🏫
+            </div>
+          </div>
+        `,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+
+      const collegeMarker = L.marker([OICEC_COLLEGE.lat, OICEC_COLLEGE.lng], {
+        icon: collegeIcon,
+        draggable: false,
+        interactive: false,
+      }).addTo(map);
+      collegeMarkerRef.current = collegeMarker;
+
+      // 2. Destination Pin Icon (LOCKED: Draggable = false)
+      const destPinIcon = L.divIcon({
         className: 'custom-pin',
         html: `
           <div style="position: relative; width: 34px; height: 42px; transform: translate(-50%, -100%);">
@@ -137,27 +269,19 @@ export default function ChatMapPicker({
         iconAnchor: [0, 0],
       });
 
+      // Locked marker (Read-only on map)
       const marker = L.marker([selectedLat, selectedLng], {
-        icon: redPinIcon,
-        draggable: true,
+        icon: destPinIcon,
+        draggable: false,
       }).addTo(map);
-
-      marker.on('dragend', (e: any) => {
-        const pos = e.target.getLatLng();
-        setSelectedLat(pos.lat);
-        setSelectedLng(pos.lng);
-        setLocationAddress(`พิกัดปักหมุดเอง (${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)})`);
-      });
-
-      map.on('click', (e: any) => {
-        marker.setLatLng(e.latlng);
-        setSelectedLat(e.latlng.lat);
-        setSelectedLng(e.latlng.lng);
-        setLocationAddress(`พิกัดปักหมุดเอง (${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)})`);
-      });
 
       mapInstanceRef.current = map;
       markerRef.current = marker;
+
+      // Initial route calculation if destination is not college
+      if (selectedLat !== OICEC_COLLEGE.lat || selectedLng !== OICEC_COLLEGE.lng) {
+        fetchRoadRoute(selectedLat, selectedLng);
+      }
     }
 
     initLeaflet();
@@ -205,6 +329,63 @@ export default function ChatMapPicker({
       markerRef.current.setLatLng([lat, lng]);
       mapInstanceRef.current.flyTo([lat, lng], 16, { duration: 0.8 });
     }
+
+    fetchRoadRoute(lat, lng);
+  };
+
+  // Resolve Google Maps link or coordinates
+  const handleResolveGoogleMaps = async () => {
+    const url = googleMapsUrl.trim();
+    if (!url) {
+      setResolveError('กรุณาวางลิงก์ Google Maps ที่แชร์มา หรือกรอกพิกัดจุดหมายครับ');
+      return;
+    }
+
+    setIsLoadingLocation(true);
+    setResolveError(null);
+    try {
+      const res = await fetch('/api/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: url,
+          userLat: OICEC_COLLEGE.lat,
+          userLng: OICEC_COLLEGE.lng,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.result) {
+        const item = data.result;
+        updatePin(item.lat, item.lng, item.name, item.isReturn !== undefined ? item.isReturn : 1, item.address);
+        setRoadDistKm(item.distance);
+        setRoadDurationText(item.durationText);
+        if (item.routeGeometry && item.routeGeometry.length > 0) {
+          drawRouteOnMap(item.routeGeometry);
+        }
+        setGoogleMapsUrl('');
+      } else {
+        setResolveError(data.error || 'ไม่พบพิกัดจากข้อความนี้ กรุณาคัดลอกลิงก์จาก Google Maps อีกครั้งครับ');
+      }
+    } catch (err) {
+      setResolveError('เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsLoadingLocation(false);
+    }
+  };
+
+  // Paste from clipboard helper
+  const handlePasteClipboard = async () => {
+    try {
+      if (typeof window !== 'undefined' && navigator?.clipboard?.readText) {
+        const text = await navigator.clipboard.readText();
+        if (text) {
+          setGoogleMapsUrl(text.trim());
+          setResolveError(null);
+        }
+      }
+    } catch (e) {
+      console.warn('Clipboard read error:', e);
+    }
   };
 
   const handleGetCurrentLocation = () => {
@@ -222,76 +403,10 @@ export default function ChatMapPicker({
       (err) => {
         setGpsLoading(false);
         console.warn(err);
-        alert('ไม่สามารถดึงตำแหน่งปัจจุบันได้ กรุณาลากหมุดบนแผนที่หรือพิมพ์ค้นหาสถานที่ครับ');
+        alert('ไม่สามารถดึงตำแหน่งปัจจุบันได้ กรุณานำเข้าพิกัดจาก Google Maps ครับ');
       },
       { enableHighAccuracy: true, timeout: 7000 }
     );
-  };
-
-  // Instant Search Handler (Runs directly on Longdo Map API + AI via /api/geocode)
-  const handleSearchChange = (text: string) => {
-    setSearchQuery(text);
-    setSearchError(null);
-
-    if (!text.trim()) {
-      setSearchResults([]);
-      setAiInterpretation(null);
-      return;
-    }
-
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-    searchTimeoutRef.current = setTimeout(async () => {
-      try {
-        const res = await fetch('/api/geocode', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            query: text.trim(),
-            userLat: selectedLat,
-            userLng: selectedLng,
-          }),
-        });
-        const data = await res.json();
-        if (data.success && data.results && data.results.length > 0) {
-          setSearchResults(data.results);
-          setAiInterpretation(data.aiInterpretation || null);
-        }
-      } catch (err) {
-        // silent fallback
-      }
-    }, 300);
-  };
-
-  const handleSearchSubmit = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const query = searchQuery.trim();
-    if (!query) return;
-
-    setIsSearching(true);
-    try {
-      const res = await fetch('/api/geocode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query,
-          userLat: selectedLat,
-          userLng: selectedLng,
-        }),
-      });
-      const data = await res.json();
-      if (data.success && data.results && data.results.length > 0) {
-        setSearchResults(data.results);
-        setAiInterpretation(data.aiInterpretation || null);
-        const top = data.results[0];
-        updatePin(top.lat, top.lng, top.name, top.isReturn, top.address);
-      } else {
-        setSearchError(data.error || `ไม่พบ "${query}" แนะนำระบุชื่อสถานที่ให้สั้นลง หรือแตะลากหมุดบนแผนที่ได้เลยครับ`);
-      }
-    } catch (err) {
-      setSearchError('ไม่สามารถเชื่อมต่อระบบค้นหาได้ชั่วคราว ลองแตะเลือกบนภาพถ่ายดาวเทียมได้โดยตรงครับ');
-    } finally {
-      setIsSearching(false);
-    }
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -322,7 +437,6 @@ export default function ChatMapPicker({
     }
   };
 
-  const distance = calcDistanceKm(OICEC_COLLEGE.lat, OICEC_COLLEGE.lng, selectedLat, selectedLng);
   const [startH, startM] = (startTime || '08:30').split(':');
   const [endH, endM] = (endTime === 'ไม่กลับ' ? ['16', '30'] : (endTime || '16:30').split(':'));
 
@@ -335,8 +449,9 @@ export default function ChatMapPicker({
           <span>ระบุพิกัดปลายทาง & เวลาเดินทาง</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[10px] bg-blue-50 text-[#0066CC] font-bold px-2 py-0.5 rounded-full border border-blue-200">
-            {distance} กม. จากวิทยาลัย
+          <span className="text-[10px] bg-blue-50 text-[#0066CC] font-bold px-2 py-0.5 rounded-full border border-blue-200 flex items-center gap-1">
+            <Navigation className="w-3 h-3 text-[#0066CC]" />
+            <span>{roadDistKm} กม. ({roadDurationText})</span>
           </span>
           {onCancel && (
             <button
@@ -351,142 +466,113 @@ export default function ChatMapPicker({
         </div>
       </div>
 
-      {/* 1. Real-time Search Box (100% Longdo Map API + AI) */}
-      <div className="space-y-1.5">
-        <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5">
+      {/* 1. Google Maps Integration Section */}
+      <div className="space-y-2">
+        {/* Big Action Button to Open Google Maps */}
+        <a
+          href="https://www.google.com/maps"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full py-2 px-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+        >
+          <ExternalLink className="w-4 h-4 text-blue-100" />
+          <span>🗺️ แตะเปิด Google Maps เพื่อค้นหาจุดหมาย</span>
+        </a>
+
+        {/* Link Paste & Import Box */}
+        <div className="flex items-center gap-1.5">
           <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <LinkIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              value={searchQuery}
-              onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="พิมพ์ชื่อ เซเว่น, โลตัส, คลินิก, รพ, มศว, ตลาด, ซอย..."
-              className="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0066CC] focus:outline-none text-xs text-slate-800 placeholder:text-slate-400 transition-colors shadow-2xs"
+              value={googleMapsUrl}
+              onChange={(e) => {
+                setGoogleMapsUrl(e.target.value);
+                setResolveError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleResolveGoogleMaps();
+                }
+              }}
+              placeholder="วางลิงก์ที่แชร์จาก Google Maps เช่น https://maps.app.goo.gl/..."
+              className="w-full pl-8 pr-16 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0066CC] focus:outline-none text-xs text-slate-800 placeholder:text-slate-400 transition-colors shadow-2xs"
             />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSearchResults([]);
-                  setSearchError(null);
-                  setAiInterpretation(null);
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handlePasteClipboard}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-lg border border-blue-200 transition-all cursor-pointer active:scale-95"
+              title="วางจากคลิปบอร์ด"
+            >
+              📋 วางลิงก์
+            </button>
           </div>
           <button
-            type="submit"
-            disabled={isSearching}
-            className="px-3.5 py-2 rounded-xl bg-[#0077D7] hover:bg-[#0066CC] disabled:bg-slate-200 text-white font-semibold text-xs flex items-center gap-1 transition-all shrink-0 shadow-xs cursor-pointer active:scale-95"
+            type="button"
+            onClick={handleResolveGoogleMaps}
+            disabled={isLoadingLocation}
+            className="px-3.5 py-2 rounded-xl bg-[#0077D7] hover:bg-[#0066CC] disabled:bg-slate-300 text-white font-semibold text-xs flex items-center gap-1 transition-all shrink-0 shadow-xs cursor-pointer active:scale-95"
           >
-            {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-            <span>ค้นหา</span>
+            {isLoadingLocation ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <span>ดึงพิกัด</span>}
           </button>
-        </form>
+        </div>
 
-        {/* AI Query Interpretation Badge */}
-        {aiInterpretation && (
-          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200/80 rounded-xl px-2.5 py-1 text-[10px] text-blue-800 font-semibold flex items-center gap-1.5 animate-fadeIn">
-            <Sparkles className="w-3.5 h-3.5 text-[#0066CC] shrink-0" />
-            <span>{aiInterpretation}</span>
-          </div>
-        )}
+        {/* Helpful Instruction Tip */}
+        <p className="text-[10px] text-slate-500 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200/80 flex items-center gap-1.5">
+          <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+          <span>วิธีใช้: ใน Google Maps ให้กดปุ่ม <strong>"แชร์" (Share)</strong> ➔ กด <strong>"คัดลอกลิงก์"</strong> แล้วนำมาวางที่นี่</span>
+        </p>
 
-        {/* Search Results Dropdown (Real Places from Longdo Map) */}
-        {searchResults.length > 0 && (
-          <div className="space-y-1 bg-blue-50/90 p-2 rounded-xl border border-blue-200 animate-fadeIn">
-            <div className="flex items-center justify-between text-[10px] text-blue-900 font-bold px-0.5">
-              <span>สถานที่จริงที่ค้นพบ (เรียงจากใกล้ที่สุดก่อน):</span>
-              <span className="text-blue-600 font-normal">พบ {searchResults.length} แห่ง</span>
-            </div>
-            <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-1">
-              {searchResults.map((loc, idx) => {
-                const locDist =
-                  typeof loc.distance === 'number'
-                    ? loc.distance
-                    : calcDistanceKm(OICEC_COLLEGE.lat, OICEC_COLLEGE.lng, loc.lat, loc.lng);
-                return (
-                  <button
-                    key={loc.id || idx}
-                    type="button"
-                    onClick={() => {
-                      updatePin(loc.lat, loc.lng, loc.name, loc.isReturn, loc.address);
-                      setSearchResults([]);
-                      setSearchQuery(loc.name);
-                    }}
-                    className={`w-full text-left p-2 rounded-xl border transition-all flex items-start gap-2 shadow-2xs group cursor-pointer ${
-                      loc.isNearest
-                        ? 'bg-emerald-50 hover:bg-emerald-100/80 border-emerald-300'
-                        : 'bg-white hover:bg-blue-50 border-slate-200 hover:border-blue-300'
-                    }`}
-                  >
-                    <span className="text-base shrink-0 mt-0.5">{loc.icon || '📍'}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <p className="font-semibold text-slate-900 text-xs truncate group-hover:text-[#0066CC] flex items-center gap-1.5">
-                          <span>{loc.name}</span>
-                          {loc.isNearest && (
-                            <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.2 rounded-full font-bold shrink-0">
-                              ใกล้ที่สุด ⭐
-                            </span>
-                          )}
-                        </p>
-                        <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-mono shrink-0">
-                          {locDist} กม.
-                        </span>
-                      </div>
-                      <p className="text-[10px] text-slate-500 truncate">{loc.address}</p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {searchError && (
-          <p className="text-[10px] text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200 flex items-center gap-1">
+        {resolveError && (
+          <p className="text-[10px] text-rose-700 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200 flex items-center gap-1 animate-fadeIn">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>{searchError}</span>
+            <span>{resolveError}</span>
           </p>
         )}
       </div>
 
-      {/* 2. Quick Location Presets (Clean: Only GPS and College) */}
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={handleGetCurrentLocation}
-          disabled={gpsLoading}
-          className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-semibold text-[11px] flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
-        >
-          {gpsLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Crosshair className="w-3 h-3" />}
-          <span>GPS ปัจจุบันของฉัน</span>
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            updatePin(OICEC_COLLEGE.lat, OICEC_COLLEGE.lng, 'วิทยาลัยการอาชีพองครักษ์ (ป้อมประตู 1)', 1, OICEC_COLLEGE.address)
-          }
-          className="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-[11px] flex items-center gap-1 transition-all cursor-pointer"
-        >
-          <span>🏫 วิทยาลัยการอาชีพองครักษ์</span>
-        </button>
+      {/* 2. Quick Popular Presets in Ongkharak */}
+      <div className="space-y-1 pt-1 border-t border-slate-100">
+        <span className="text-[10px] text-slate-500 font-semibold block">หรือแตะเลือกสถานที่ยอดนิยมใน อ.องครักษ์:</span>
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
+          {QUICK_VERIFIED_PRESETS.map((p) => (
+            <button
+              key={p.name}
+              type="button"
+              onClick={() => updatePin(p.lat, p.lng, p.name, p.isReturn, p.address)}
+              className="px-2 py-1 bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 rounded-xl text-[10px] font-medium transition-all shrink-0 flex items-center gap-1 cursor-pointer active:scale-95 shadow-2xs"
+            >
+              <span>{p.icon}</span>
+              <span className="truncate max-w-[120px]">{p.name.replace('เซเว่นอีเลฟเว่น สาขา', '7-11 ')}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={handleGetCurrentLocation}
+            disabled={gpsLoading}
+            className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 rounded-xl text-[10px] font-bold transition-all shrink-0 flex items-center gap-1 cursor-pointer active:scale-95 shadow-2xs"
+          >
+            {gpsLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Crosshair className="w-3 h-3 text-emerald-600" />}
+            <span>GPS ของฉัน</span>
+          </button>
+        </div>
       </div>
 
-      {/* 3. Interactive Map (Satellite / Roads with Draggable Pin) */}
+      {/* 3. Read-Only Map with Driving Road Polyline */}
       <div className="relative rounded-2xl overflow-hidden border border-slate-200 shadow-inner">
         <div ref={mapContainerRef} className="w-full h-44 z-0" style={{ touchAction: 'pan-x pan-y' }} />
+
+        {/* Lock indicator banner */}
+        <div className="absolute top-2 left-2 z-10 bg-slate-900/80 backdrop-blur text-white text-[9px] font-semibold px-2 py-0.5 rounded-lg shadow-sm border border-slate-700 flex items-center gap-1">
+          <span>🔒 พิกัดล็อกตาม Google Maps (ซูม/เลื่อนดูได้)</span>
+        </div>
 
         {/* Toggle Layer Button (Top-Right Floating) */}
         <button
           type="button"
           onClick={toggleMapLayer}
-          className="absolute top-2 right-2 z-10 bg-white/90 hover:bg-white text-slate-800 text-[10px] font-bold px-2 py-1 rounded-lg shadow-md border border-slate-200 flex items-center gap-1 backdrop-blur cursor-pointer transition-all active:scale-95"
+          className="absolute top-2 right-2 z-10 bg-white/95 hover:bg-white text-slate-800 text-[10px] font-bold px-2 py-1 rounded-lg shadow-md border border-slate-200 flex items-center gap-1 backdrop-blur cursor-pointer transition-all active:scale-95"
         >
           <Layers className="w-3 h-3 text-[#0066CC]" />
           <span>{mapLayer === 'satellite' ? 'ภาพดาวเทียม Google' : 'แผนที่ถนน Google'}</span>
@@ -501,12 +587,13 @@ export default function ChatMapPicker({
         </div>
       </div>
 
-      {/* Selected Location Summary Box */}
+      {/* Selected Location Summary Box (Clean distance without 'จริงตามถนน') */}
       <div className="bg-slate-50 p-2.5 rounded-2xl border border-slate-200 space-y-1">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-1">
           <span className="font-bold text-slate-800 text-xs truncate">{locationName}</span>
-          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 shrink-0">
-            {distance} กม.
+          <span className="text-[10px] font-bold text-blue-700 bg-blue-100/90 px-2 py-0.5 rounded-full border border-blue-200 shrink-0 flex items-center gap-1">
+            <Navigation className="w-3 h-3 text-blue-600" />
+            <span>{roadDistKm} กม. ({roadDurationText})</span>
           </span>
         </div>
         <p className="text-[10px] text-slate-500 truncate">{locationAddress}</p>
@@ -653,7 +740,7 @@ export default function ChatMapPicker({
         </div>
       </div>
 
-      {/* 5. Evidence Photo Attachment Section (NEW) */}
+      {/* 5. Evidence Photo Attachment Section */}
       <div className="pt-2 border-t border-slate-100 space-y-1.5">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-800">
           <span className="flex items-center gap-1.5">
@@ -668,7 +755,6 @@ export default function ChatMapPicker({
           )}
         </div>
 
-        {/* Hidden File Input */}
         <input
           type="file"
           ref={fileInputRef}
@@ -678,21 +764,21 @@ export default function ChatMapPicker({
         />
 
         {attachmentUrl ? (
-          <div className="relative rounded-2xl overflow-hidden border border-emerald-300 bg-emerald-50/50 p-2 flex items-center gap-2.5 animate-fadeIn">
+          <div className="relative rounded-2xl border border-emerald-300 bg-emerald-50/70 p-2 flex items-center gap-3 animate-fadeIn">
             <img
               src={attachmentUrl}
               alt="หลักฐานที่แนบ"
-              className="w-12 h-12 object-cover rounded-xl border border-emerald-200 bg-white shrink-0"
+              className="w-14 h-14 object-cover rounded-xl border border-emerald-200 bg-white shrink-0"
             />
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-emerald-800 truncate">แนบรูปภาพหลักฐานเรียบร้อย</p>
-              <p className="text-[10px] text-emerald-600 truncate">{attachmentUrl.split('/').pop()}</p>
+            <div className="flex-1 min-w-0 text-xs">
+              <p className="font-semibold text-emerald-900 truncate">แนบรูปหลักฐานเรียบร้อย</p>
+              <p className="text-[10px] text-emerald-700">ครูและผู้บริหารจะเห็นรูปนี้ประกอบการพิจารณา</p>
             </div>
             <button
               type="button"
               onClick={() => setAttachmentUrl(null)}
-              className="p-1.5 text-rose-500 hover:bg-rose-100 rounded-xl transition-colors cursor-pointer"
-              title="ลบรูปภาพนี้"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+              title="ลบรูปหลักฐาน"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -702,17 +788,17 @@ export default function ChatMapPicker({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isUploading}
-            className="w-full py-2.5 px-3 rounded-2xl border-2 border-dashed border-slate-200 hover:border-blue-400 bg-slate-50/60 hover:bg-blue-50/30 text-slate-600 text-xs font-medium flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.99]"
+            className="w-full py-2.5 px-3 rounded-2xl border border-dashed border-slate-300 hover:border-blue-400 bg-slate-50/60 hover:bg-blue-50/50 text-slate-600 hover:text-blue-700 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
           >
             {isUploading ? (
               <>
-                <Loader2 className="w-4 h-4 text-[#0066CC] animate-spin" />
-                <span className="text-[#0066CC] font-semibold">กำลังอัปโหลดรูปภาพ...</span>
+                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                <span className="text-xs font-semibold">กำลังอัปโหลดรูปภาพ...</span>
               </>
             ) : (
               <>
-                <ImageIcon className="w-4 h-4 text-slate-400" />
-                <span>แตะเพื่อเลือกรูปถ่ายใบนัดแพทย์ หรือ ภาพแคปแชทผู้ปกครอง</span>
+                <ImageIcon className="w-4 h-4 text-blue-600" />
+                <span className="text-xs font-semibold">แตะเพื่อถ่ายรูป หรือ เลือกรูปจากอัลบั้ม</span>
               </>
             )}
           </button>
@@ -749,7 +835,7 @@ export default function ChatMapPicker({
         className="w-full py-3 bg-[#0077D7] hover:bg-[#0066CC] active:scale-[0.98] text-white text-xs font-bold rounded-2xl flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer"
       >
         <CheckCircle2 className="w-4 h-4" />
-        <span>ยืนยันพิกัดจุดหมาย & ช่วงเวลาเดินทาง ({distance} กม.)</span>
+        <span>ยืนยันพิกัดจุดหมาย & ช่วงเวลาเดินทาง ({roadDistKm} กม.)</span>
       </button>
     </div>
   );
