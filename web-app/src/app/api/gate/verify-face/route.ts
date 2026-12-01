@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const {
       student_id,
-      direction = 'exit', // 'exit' or 'return'
+      direction = 'auto', // 'auto', 'exit', or 'return'
       similarity_score = 0.945,
       trigger_type = 'ai_auto',
       guard_id,
@@ -53,11 +53,21 @@ export async function POST(req: NextRequest) {
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
     const newLogId = `log-${Date.now()}`;
 
-    // Authorization evaluation based on direction:
+    // Automatically resolve direction based on latest request status when direction === 'auto'
+    const resolvedDirection: 'exit' | 'return' =
+      direction === 'auto'
+        ? request?.overall_status === 'completed_exit'
+          ? 'return'
+          : 'exit'
+        : direction === 'return'
+        ? 'return'
+        : 'exit';
+
+    // Authorization evaluation based on resolvedDirection:
     let isAuthorized = false;
     let reasonText = 'คำร้องยังไม่ได้รับการอนุมัติครบ 5 ขั้นตอน';
 
-    if (direction === 'exit') {
+    if (resolvedDirection === 'exit') {
       // Exit scan requirements:
       if (request && request.overall_status === 'approved' && request.synced_to_gate === 1) {
         // Enforce scan time rule: Can only scan when current time reaches allowed_start_time
@@ -92,6 +102,8 @@ export async function POST(req: NextRequest) {
         reasonText = 'นักศึกษาได้สแกนผ่านประตูขาออกไปแล้ว (สถานะ: ออกนอกสถานศึกษาแล้ว)';
       } else if (request.overall_status === 'returned') {
         reasonText = 'คำร้องนี้สิ้นสุดการเดินทางเรียบร้อยแล้ว (รายงานตัวกลับแล้ว)';
+      } else if (request.overall_status === 'cancelled') {
+        reasonText = 'คำร้องนี้ถูกยกเลิกโดยนักศึกษาแล้ว';
       } else if (request.overall_status === 'rejected') {
         reasonText = `คำร้องถูกปฏิเสธ: ${request.step1_remark || 'ไม่อนุญาต'}`;
       } else if (request.overall_status === 'pending') {
@@ -109,6 +121,8 @@ export async function POST(req: NextRequest) {
         reasonText = 'ไม่พบประวัติการยื่นคำร้องขออนุญาต';
       } else if (request.overall_status === 'returned') {
         reasonText = 'นักศึกษาได้รายงานตัวกลับเข้าสถานศึกษาเรียบร้อยแล้ว';
+      } else if (request.overall_status === 'cancelled') {
+        reasonText = 'คำร้องนี้ถูกยกเลิกโดยนักศึกษาแล้ว';
       } else if (request.overall_status === 'rejected') {
         reasonText = `คำร้องถูกปฏิเสธ: ${request.step1_remark || 'ไม่อนุญาต'}`;
       } else if (request.overall_status === 'pending') {
@@ -122,6 +136,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: true,
         authorized: false,
+        direction: resolvedDirection,
         reason: reasonText,
         similarity_score,
         student: {
@@ -135,9 +150,9 @@ export async function POST(req: NextRequest) {
     }
 
     // Student IS authorized!
-    // Update request status based on direction:
-    const nextStatus = direction === 'exit' ? 'completed_exit' : 'returned';
-    const nextTripStage = direction === 'exit' ? 'heading_to_dest' : 'completed';
+    // Update request status based on resolvedDirection:
+    const nextStatus = resolvedDirection === 'exit' ? 'completed_exit' : 'returned';
+    const nextTripStage = resolvedDirection === 'exit' ? 'heading_to_dest' : 'completed';
 
     execute(`
       UPDATE leave_requests
@@ -146,7 +161,7 @@ export async function POST(req: NextRequest) {
           return_arrived_at = CASE WHEN ? = 'return' THEN ? ELSE return_arrived_at END,
           updated_at = ?
       WHERE id = ?
-    `, nextStatus, nextTripStage, direction, nowStr, nowStr, request.id);
+    `, nextStatus, nextTripStage, resolvedDirection, nowStr, nowStr, request.id);
 
     // Insert log
     execute(`
@@ -159,7 +174,7 @@ export async function POST(req: NextRequest) {
       newLogId,
       request.id,
       student.id,
-      direction,
+      resolvedDirection,
       14.1285,
       100.9985,
       similarity_score,
@@ -169,7 +184,7 @@ export async function POST(req: NextRequest) {
     );
 
     // Push background notification to student and related approvers
-    const notifTitle = direction === 'exit'
+    const notifTitle = resolvedDirection === 'exit'
       ? `🚪 ไม้กั้นเปิด: นักศึกษาเดินทางออกนอกสถานศึกษาแล้ว`
       : `🏁 ไม้กั้นเปิด: นักศึกษารายงานตัวกลับเข้าสถานศึกษาแล้ว`;
     const notifBody = `${student.full_name} (${student.username}) สแกนใบหน้าสำเร็จ (${(similarity_score * 100).toFixed(1)}%) รหัส: ${request.request_code}`;
@@ -186,13 +201,13 @@ export async function POST(req: NextRequest) {
       title: notifTitle,
       body: notifBody,
       url: `/gate`,
-      tag: `gate-${direction}-${request.id}`,
+      tag: `gate-${resolvedDirection}-${request.id}`,
     }).catch((e) => console.error('Push error on gate verification:', e));
 
     return NextResponse.json({
       success: true,
       authorized: true,
-      message: direction === 'exit' ? 'อนุญาตให้ออกนอกสถานศึกษาได้ ไม้กั้นกำลังเปิด' : 'รายงานตัวกลับเข้าสถานศึกษาสำเร็จ ไม้กั้นกำลังเปิด',
+      message: resolvedDirection === 'exit' ? 'อนุญาตให้ออกนอกสถานศึกษาได้ (ขาออก) ไม้กั้นกำลังเปิด' : 'รายงานตัวกลับเข้าสถานศึกษาสำเร็จ (ขากลับ) ไม้กั้นกำลังเปิด',
       similarity_score,
       student: {
         id: student.id,
@@ -205,7 +220,7 @@ export async function POST(req: NextRequest) {
         overall_status: nextStatus,
         trip_stage: nextTripStage,
       },
-      direction,
+      direction: resolvedDirection,
       gate_opened_at: nowStr,
     });
   } catch (error: any) {

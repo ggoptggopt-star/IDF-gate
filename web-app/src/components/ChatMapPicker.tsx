@@ -17,6 +17,9 @@ import {
   Link as LinkIcon,
   Navigation,
   Sparkles,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { calcDistanceKm, OICEC_COLLEGE } from '@/lib/ongkharakLocations';
 
@@ -25,9 +28,51 @@ export interface LocationTimeResult {
   lat: number;
   lng: number;
   isReturnRequired: number;
+  leaveDate: string;
+  leaveDateLabel: string;
   startTime: string;
   endTime: string;
   attachmentPath?: string | null;
+}
+
+const THAI_DAYS_SHORT = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const THAI_MONTHS_FULL = [
+  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+];
+
+function toLocalDateStr(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function addDaysToStr(baseStr: string, days: number): string {
+  const d = new Date(`${baseStr}T12:00:00`);
+  d.setDate(d.getDate() + days);
+  return toLocalDateStr(d);
+}
+
+function isWeekendDate(dateStr: string): boolean {
+  const dow = new Date(`${dateStr}T12:00:00`).getDay();
+  return dow === 0 || dow === 6;
+}
+
+function getFirstValidWeekday(baseStr: string): string {
+  let cur = baseStr;
+  for (let i = 0; i < 4; i++) {
+    if (!isWeekendDate(cur)) return cur;
+    cur = addDaysToStr(cur, 1);
+  }
+  return baseStr;
+}
+
+function formatThaiDateLabel(dateStr: string): string {
+  if (!dateStr) return '';
+  const d = new Date(`${dateStr}T12:00:00`);
+  const dayName = THAI_DAYS_SHORT[d.getDay()] || '';
+  const monthName = THAI_MONTHS_SHORT[d.getMonth()] || '';
+  const buddhistYear = d.getFullYear() + 543;
+  return `วัน${dayName}ที่ ${d.getDate()} ${monthName} ${buddhistYear}`;
 }
 
 interface ChatMapPickerProps {
@@ -111,6 +156,55 @@ export default function ChatMapPicker({
   const [isReturn, setIsReturn] = useState(initialName.includes('บ้าน') || initialName.includes('หอพัก') ? 0 : 1);
   const [startTime, setStartTime] = useState(initialStartTime);
   const [endTime, setEndTime] = useState(initialEndTime);
+
+  // Leave date state (today to +14 days, weekdays Mon-Fri only)
+  const todayStr = toLocalDateStr(new Date());
+  const maxDateStr = addDaysToStr(todayStr, 14);
+  const tomorrowStr = addDaysToStr(todayStr, 1);
+  const dayAfterStr = addDaysToStr(todayStr, 2);
+  const [leaveDate, setLeaveDate] = useState<string>(() => getFirstValidWeekday(todayStr));
+  const [showCalendar, setShowCalendar] = useState(false);
+  const [calMonth, setCalMonth] = useState(() => {
+    const d = new Date(`${getFirstValidWeekday(todayStr)}T12:00:00`);
+    return { year: d.getFullYear(), month: d.getMonth() };
+  });
+
+  const handleDateSelect = (val: string) => {
+    if (!val || val < todayStr || val > maxDateStr || isWeekendDate(val)) return;
+    setLeaveDate(val);
+    setShowCalendar(false);
+  };
+
+  // Build calendar cells for current calMonth
+  const calendarCells = (() => {
+    const firstDayOfMonth = new Date(calMonth.year, calMonth.month, 1).getDay();
+    const daysInMonth = new Date(calMonth.year, calMonth.month + 1, 0).getDate();
+    const cells: Array<{ day: number | null; dateStr?: string; disabled?: boolean; isWeekend?: boolean }> = [];
+    for (let i = 0; i < firstDayOfMonth; i++) {
+      cells.push({ day: null });
+    }
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateStr = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const weekend = isWeekendDate(dateStr);
+      const outOfRange = dateStr < todayStr || dateStr > maxDateStr;
+      cells.push({
+        day,
+        dateStr,
+        isWeekend: weekend,
+        disabled: weekend || outOfRange,
+      });
+    }
+    return cells;
+  })();
+
+  const minCalDate = new Date(`${todayStr}T12:00:00`);
+  const maxCalDate = new Date(`${maxDateStr}T12:00:00`);
+  const canGoPrevMonth =
+    calMonth.year > minCalDate.getFullYear() ||
+    (calMonth.year === minCalDate.getFullYear() && calMonth.month > minCalDate.getMonth());
+  const canGoNextMonth =
+    calMonth.year < maxCalDate.getFullYear() ||
+    (calMonth.year === maxCalDate.getFullYear() && calMonth.month < maxCalDate.getMonth());
 
   // Road distance and travel duration via OSRM
   const [roadDistKm, setRoadDistKm] = useState<number>(() =>
@@ -599,6 +693,147 @@ export default function ChatMapPicker({
         <p className="text-[10px] text-slate-500 truncate">{locationAddress}</p>
       </div>
 
+      {/* 3.5 Leave Date Picker (Today to +14 days, Mon-Fri only) */}
+      <div className="space-y-2 pt-1 border-t border-slate-100">
+        <div className="flex items-center justify-between">
+          <span className="font-bold text-slate-700 text-xs flex items-center gap-1.5">
+            <Calendar className="w-4 h-4 text-[#0066CC]" />
+            <span>วันที่ขอออกนอกวิทยาลัย:</span>
+          </span>
+          <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+            จันทร์ - ศุกร์ (ล่วงหน้า 14 วัน)
+          </span>
+        </div>
+
+        {/* Quick Date Chips + Calendar Input */}
+        <div className="grid grid-cols-3 gap-1.5">
+          {[
+            { label: 'วันนี้', dateVal: todayStr },
+            { label: 'พรุ่งนี้', dateVal: tomorrowStr },
+            { label: 'มะรืนนี้', dateVal: dayAfterStr },
+          ].map((item) => {
+            const weekend = isWeekendDate(item.dateVal);
+            const active = leaveDate === item.dateVal;
+            const dObj = new Date(`${item.dateVal}T12:00:00`);
+            const shortDay = `${dObj.getDate()} ${THAI_MONTHS_SHORT[dObj.getMonth()]}`;
+            return (
+              <button
+                key={item.label}
+                type="button"
+                disabled={weekend}
+                onClick={() => handleDateSelect(item.dateVal)}
+                className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all border flex flex-col items-center justify-center ${
+                  weekend
+                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-70'
+                    : active
+                    ? 'bg-[#0077D7] text-white border-transparent shadow-xs cursor-pointer'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300 cursor-pointer'
+                }`}
+              >
+                <span>{item.label}</span>
+                <span className={`text-[9px] font-medium ${active ? 'text-blue-100' : 'text-slate-400'}`}>
+                  {weekend ? 'วันหยุด (ส.-อา.)' : shortDay}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Custom Thai Calendar Trigger & Popover (Sat/Sun strictly disabled) */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowCalendar((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-2 bg-slate-50 hover:bg-blue-50/50 p-2 rounded-xl border border-slate-200 hover:border-blue-300 transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[11px] text-slate-600 font-semibold shrink-0">เลือกวันอื่น:</span>
+              <span className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 truncate">
+                {formatThaiDateLabel(leaveDate)}
+              </span>
+            </div>
+            <span className="text-[11px] font-bold text-[#0066CC] flex items-center gap-1 shrink-0">
+              <Calendar className="w-3.5 h-3.5" />
+              <span>{showCalendar ? 'ปิดปฏิทิน' : 'ปฏิทิน'}</span>
+            </span>
+          </button>
+
+          {showCalendar && (
+            <div className="mt-1.5 bg-white border border-slate-200 rounded-2xl p-3 shadow-lg space-y-2.5 animate-fadeIn">
+              {/* Month Header */}
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  disabled={!canGoPrevMonth}
+                  onClick={() =>
+                    setCalMonth((prev) =>
+                      prev.month === 0 ? { year: prev.year - 1, month: 11 } : { year: prev.year, month: prev.month - 1 }
+                    )
+                  }
+                  className="p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer text-slate-600"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-bold text-slate-800">
+                  {THAI_MONTHS_FULL[calMonth.month]} {calMonth.year + 543}
+                </span>
+                <button
+                  type="button"
+                  disabled={!canGoNextMonth}
+                  onClick={() =>
+                    setCalMonth((prev) =>
+                      prev.month === 11 ? { year: prev.year + 1, month: 0 } : { year: prev.year, month: prev.month + 1 }
+                    )
+                  }
+                  className="p-1.5 rounded-lg hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer text-slate-600"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Weekday Labels */}
+              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold">
+                {['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map((d, idx) => (
+                  <div
+                    key={d}
+                    className={`py-1 ${idx === 0 || idx === 6 ? 'text-slate-300' : 'text-slate-600'}`}
+                  >
+                    {d}
+                  </div>
+                ))}
+              </div>
+
+              {/* Days Grid */}
+              <div className="grid grid-cols-7 gap-1">
+                {calendarCells.map((cell, idx) => {
+                  if (cell.day === null) {
+                    return <div key={`empty-${idx}`} className="h-8" />;
+                  }
+                  const isSelected = cell.dateStr === leaveDate;
+                  return (
+                    <button
+                      key={cell.dateStr}
+                      type="button"
+                      disabled={cell.disabled}
+                      onClick={() => cell.dateStr && handleDateSelect(cell.dateStr)}
+                      className={`h-8 rounded-xl text-xs transition-all flex items-center justify-center ${
+                        isSelected
+                          ? 'bg-[#0077D7] text-white font-extrabold shadow-xs cursor-pointer'
+                          : cell.disabled
+                          ? 'text-slate-300 bg-slate-50/70 cursor-not-allowed line-through decoration-slate-300/60'
+                          : 'text-slate-800 font-bold hover:bg-blue-50 hover:text-[#0066CC] cursor-pointer'
+                      }`}
+                    >
+                      {cell.day}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* 4. Departure & Return Time Settings (Custom Flexible 08:00 - 17:00) */}
       <div className="space-y-2 pt-1 border-t border-slate-100">
         <div className="flex items-center justify-between">
@@ -723,13 +958,14 @@ export default function ChatMapPicker({
         </div>
 
         {/* Thai Time Summary Badge */}
-        <div className="bg-blue-50/90 border border-blue-200/80 rounded-xl px-2.5 py-1.5 text-[11px] text-blue-900 flex items-center justify-between font-medium">
-          <div className="flex items-center gap-1.5">
+        <div className="bg-blue-50/90 border border-blue-200/80 rounded-xl px-2.5 py-1.5 text-[11px] text-blue-900 flex items-center justify-between gap-2 font-medium">
+          <div className="flex items-center gap-1.5 min-w-0">
             <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span>
+            <span className="truncate">
+              {formatThaiDateLabel(leaveDate)} •{' '}
               {isReturn === 1
-                ? `ขอออก ${startTime} น. ➔ กลับถึงวิทยาลัย ${endTime} น.`
-                : `ขอออก ${startTime} น. ➔ กลับบ้านเลย (ไม่ต้องกลับเข้าวิทยาลัย)`}
+                ? `ออก ${startTime} น. ➔ กลับ ${endTime} น.`
+                : `ออก ${startTime} น. ➔ กลับบ้านเลย`}
             </span>
           </div>
           {isReturn === 1 && (
@@ -821,21 +1057,25 @@ export default function ChatMapPicker({
       {/* 6. Confirm Button */}
       <button
         type="button"
+        disabled={isWeekendDate(leaveDate)}
         onClick={() => {
+          if (isWeekendDate(leaveDate)) return;
           onSelect({
             name: locationName,
             lat: selectedLat,
             lng: selectedLng,
             isReturnRequired: isReturn,
+            leaveDate,
+            leaveDateLabel: formatThaiDateLabel(leaveDate),
             startTime,
             endTime: isReturn === 0 ? 'ไม่กลับ' : endTime,
             attachmentPath: attachmentUrl,
           });
         }}
-        className="w-full py-3 bg-[#0077D7] hover:bg-[#0066CC] active:scale-[0.98] text-white text-xs font-bold rounded-2xl flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer"
+        className="w-full py-3 bg-[#0077D7] hover:bg-[#0066CC] active:scale-[0.98] disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold rounded-2xl flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer"
       >
         <CheckCircle2 className="w-4 h-4" />
-        <span>ยืนยันพิกัดจุดหมาย & ช่วงเวลาเดินทาง ({roadDistKm} กม.)</span>
+        <span>ยืนยันพิกัด วันที่ & เวลาเดินทาง ({roadDistKm} กม.)</span>
       </button>
     </div>
   );

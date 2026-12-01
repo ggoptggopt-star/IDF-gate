@@ -4,25 +4,28 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Home, MessageSquare, ScanFace, User } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 
 function BottomNavContent() {
   const pathname = usePathname();
+  const { user } = useAuth();
 
-  // Hide bottom nav on login or live trip pages
-  if (pathname === '/login' || pathname.startsWith('/trip')) {
+  const isGateAdmin = user?.role === 'admin' || user?.role === 'guard';
+
+  // Hide bottom nav on login, live trip, or admin gate pages
+  if (pathname === '/login' || pathname.startsWith('/trip') || pathname === '/gate' || isGateAdmin) {
     return null;
   }
 
   const tabs = [
-    { href: '/', label: 'หน้าแรก', icon: Home },
+    { href: '/', label: 'หน้าแรก', icon: Home, hasBadge: false },
     { href: '/chat', label: 'แชทขออนุญาต', icon: MessageSquare, hasBadge: true },
-    { href: '/gate', label: 'สแกนไม้กั้น', icon: ScanFace },
-    { href: '/profile', label: 'โปรไฟล์', icon: User },
+    { href: '/profile', label: 'โปรไฟล์', icon: User, hasBadge: false },
   ];
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(0,0,0,0.05)]">
-      <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto grid grid-cols-4 h-16 md:h-18 px-2 md:px-6">
+      <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto grid grid-cols-3 h-16 md:h-18 px-2 md:px-6">
         {tabs.map((tab) => {
           const isActive = pathname === tab.href;
           const Icon = tab.icon;

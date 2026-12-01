@@ -41,7 +41,7 @@ export interface ChatSlots {
 export interface ChatOption {
   label: string;
   actionValue: string;
-  variant?: 'default' | 'primary' | 'success' | 'home';
+  variant?: 'default' | 'primary' | 'success' | 'danger' | 'home';
 }
 
 interface ChatMessage {
@@ -197,6 +197,7 @@ function ChatContent() {
     switch (role) {
       case 'subject_teacher': return 1;
       case 'advisor': return 2;
+      case 'dept_head':
       case 'department_head': return 3;
       case 'discipline': return 4;
       case 'deputy_director': return 5;
@@ -208,6 +209,7 @@ function ChatContent() {
     switch (role) {
       case 'subject_teacher': return 'ครูผู้สอน';
       case 'advisor': return 'ครูที่ปรึกษา';
+      case 'dept_head':
       case 'department_head': return 'หัวหน้าแผนกวิชา';
       case 'discipline': return 'งานปกครอง';
       case 'deputy_director': return 'รองผู้อำนวยการ';
@@ -247,6 +249,22 @@ function ChatContent() {
   const userStep = getApproverStep(user?.role);
   const isApprover = userStep > 0 || user?.role === 'admin';
   const isGuard = user?.role === 'guard';
+
+  // Strict person-level ownership check for current approval step
+  const isAssignedToCurrentStep = (req?: LeaveRequest | null): boolean => {
+    if (!req || req.overall_status !== 'pending') return false;
+    if (user?.role === 'admin') return true;
+    const uid = user?.id;
+    if (!uid) return false;
+    switch (req.current_step) {
+      case 1: return req.step1_teacher_id === uid;
+      case 2: return req.step2_advisor_id === uid;
+      case 3: return req.step3_dept_head_id === uid;
+      case 4: return req.step4_discipline_id === uid;
+      case 5: return req.step5_deputy_id === uid;
+      default: return false;
+    }
+  };
 
   // Helper: Format user display name with "คุณ" according to user preferences
   const getUserDisplayName = (targetUser?: any): string => {
@@ -438,7 +456,7 @@ function ChatContent() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      if (localStorage.getItem('sgp_chat_clean_v19') !== 'true') {
+      if (localStorage.getItem('sgp_chat_clean_v20') !== 'true') {
         Object.keys(localStorage).forEach((key) => {
           if (key.startsWith('sgp_chat_history_')) {
             try {
@@ -472,8 +490,11 @@ function ChatContent() {
               }
             } catch {}
           }
+          if (key.startsWith('sgp_last_greet_date_user-head-')) {
+            localStorage.removeItem(key);
+          }
         });
-        localStorage.setItem('sgp_chat_clean_v19', 'true');
+        localStorage.setItem('sgp_chat_clean_v20', 'true');
       }
     } catch {}
   }, []);
@@ -638,11 +659,7 @@ function ChatContent() {
       const data = await res.json();
       const allReqs: LeaveRequest[] = data.success && data.requests ? data.requests : [];
 
-      const waitingForMe = allReqs.filter((r) => {
-        if (r.overall_status !== 'pending') return false;
-        if (user?.role === 'admin') return true;
-        return r.current_step === userStep;
-      });
+      const waitingForMe = allReqs.filter((r) => isAssignedToCurrentStep(r));
 
       setPendingRequests(waitingForMe);
 
@@ -1198,7 +1215,7 @@ function ChatContent() {
         {
           id: `bot-confirm-${Date.now()}`,
           sender: 'bot',
-          text: `สรุปข้อมูลคำร้องขอออกนอกวิทยาลัย:\n• หมวดหมู่: ${currentSlots.reason || 'ธุระจำเป็น'}\n• สถานที่: ${currentSlots.destination_name || 'รพ.องครักษ์'}\n• เวลา: ${currentSlots.allowed_start_time || '12:00'} - ${currentSlots.allowed_end_time || 'ไม่กลับ'} น.\n\nยืนยันส่งคำร้องเข้าสู่สายพานการพิจารณา 5 ขั้นตอนหรือไม่ครับ?`,
+          text: `สรุปข้อมูลคำร้องขอออกนอกวิทยาลัย:\n• หมวดหมู่: ${currentSlots.reason || 'ธุระจำเป็น'}\n• สถานที่: ${currentSlots.destination_name || 'รพ.องครักษ์'}\n• วันที่ขอออก: ${currentSlots.leave_date_text || currentSlots.leave_date || todayStr}\n• เวลา: ${currentSlots.allowed_start_time || '12:00'} - ${currentSlots.allowed_end_time === 'ไม่กลับ' ? 'ไม่กลับเข้าวิทยาลัย' : (currentSlots.allowed_end_time || 'ไม่กลับ') + ' น.'}\n\nยืนยันส่งคำร้องเข้าสู่สายพานการพิจารณา 5 ขั้นตอนหรือไม่ครับ?`,
           time: nowTime,
           timestamp: Date.now() + 50,
           dateStr: todayStr,
@@ -1212,6 +1229,38 @@ function ChatContent() {
     // J. Confirm & Submit Request
     if (opt.actionValue === 'confirm_send') {
       await handleSend(undefined, false, undefined, 'ยืนยันยื่นคำร้องครับ');
+      return;
+    }
+
+    // J2. Confirm Cancel Request (In-Chat Confirmation)
+    if (opt.actionValue.startsWith('confirm_cancel_req:')) {
+      const targetId = opt.actionValue.replace('confirm_cancel_req:', '');
+      await handleConfirmCancelRequest(targetId);
+      return;
+    }
+
+    if (opt.actionValue === 'abort_cancel_req') {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `stu-abort-cancel-${Date.now()}`,
+          sender: 'student',
+          text: 'ไม่ยกเลิกครับ เก็บคำขอไว้ก่อน',
+          time: nowTime,
+          timestamp: Date.now(),
+          dateStr: todayStr,
+        },
+        {
+          id: `bot-abort-cancel-${Date.now()}`,
+          sender: 'bot',
+          text: 'รับทราบครับ ระบบยังคงเก็บคำร้องของคุณไว้ในคิวรอการพิจารณาตามเดิมครับ',
+          time: nowTime,
+          timestamp: Date.now() + 50,
+          dateStr: todayStr,
+          poweredBy: 'Google Gemini AI',
+          options: [{ label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' }],
+        },
+      ]);
       return;
     }
 
@@ -1414,11 +1463,7 @@ function ChatContent() {
 
           if (data.success && data.requests && !isCancelled) {
             const allReqs: LeaveRequest[] = data.requests;
-            const waitingForMe = allReqs.filter((r) => {
-              if (r.overall_status !== 'pending') return false;
-              if (user?.role === 'admin') return true;
-              return r.current_step === userStep;
-            });
+            const waitingForMe = allReqs.filter((r) => isAssignedToCurrentStep(r));
 
             setPendingRequests(waitingForMe);
             const currentPendingIds = new Set(waitingForMe.map((r) => r.id));
@@ -1506,6 +1551,26 @@ function ChatContent() {
               }
               return m;
             });
+
+            // Auto-display pending request cards waiting for this approver step on chat open
+            const missingWaiting = waitingForMe.filter(
+              (req) => !savedHistory.some((m) => m.requestCard && m.requestCard.id === req.id)
+            );
+            if (missingWaiting.length > 0) {
+              missingWaiting.forEach((req, idx) => {
+                savedHistory.push({
+                  id: `auto-pending-${req.id}-${Date.now() + idx}`,
+                  sender: 'bot',
+                  text: `🔔 มีคำร้องรอการพิจารณาในขั้นของ${getUserDisplayName(user)}:\nนักเรียน: ${req.student_name} (${req.student_code || 'นศ.'})\nเหตุผล: ${req.reason || req.category}\nจุดหมาย: ${req.destination_name || 'ไม่ระบุ'} (${req.allowed_start_time || '12:00'} - ${req.allowed_end_time || 'ไม่กลับ'} น.)`,
+                  time: nowTime,
+                  timestamp: Date.now() + 30 + idx * 10,
+                  dateStr: todayStr,
+                  poweredBy: 'Google Gemini AI',
+                  requestCard: req,
+                  options: idx === missingWaiting.length - 1 ? TEACHER_MENU_OPTIONS : undefined,
+                });
+              });
+            }
 
             savedHistory = deduplicateDailyGreetings(savedHistory, todayStr);
             messagesUserIdRef.current = currentUserId;
@@ -1616,8 +1681,135 @@ function ChatContent() {
     };
   }, [currentUserId, isApprover, isGuard, userStep]);
 
+  // Student Action: Trigger In-Chat Cancel Confirmation Prompt
+  const handleRequestCancelPrompt = (req: LeaveRequest) => {
+    if (isSubmitting) return;
+    const now = new Date();
+    const nowTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    isUserNearBottomRef.current = true;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `stu-req-cancel-${Date.now()}`,
+        sender: 'student',
+        text: `ต้องการยกเลิกคำร้อง ${req.request_code}`,
+        time: nowTime,
+        timestamp: Date.now(),
+        dateStr: todayStr,
+      },
+      {
+        id: `bot-confirm-cancel-${Date.now()}`,
+        sender: 'bot',
+        text: `คุณต้องการยกเลิกคำร้อง ${req.request_code} (${req.destination_name || 'ออกนอกวิทยาลัย'}) ใช่หรือไม่ครับ?\n\nหากยืนยัน ระบบจะเปลี่ยนสถานะเป็น "ยกเลิกแล้ว" และนำออกจากคิวรอพิจารณาของครูผู้สอนทันทีครับ`,
+        time: nowTime,
+        timestamp: Date.now() + 50,
+        dateStr: todayStr,
+        poweredBy: 'Google Gemini AI',
+        options: [
+          { label: '✕ ยืนยันยกเลิกคำขอ', actionValue: `confirm_cancel_req:${req.id}`, variant: 'danger' },
+          { label: '↩️ ไม่ยกเลิก (เก็บคำขอไว้)', actionValue: 'abort_cancel_req', variant: 'default' },
+        ],
+      },
+    ]);
+    setTimeout(() => scrollToBottom(true), 60);
+  };
+
+  // Student Action: Confirm Cancel Request via API
+  const handleConfirmCancelRequest = async (requestId: string) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    const now = new Date();
+    const nowTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    isUserNearBottomRef.current = true;
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `stu-confirm-cancel-${Date.now()}`,
+        sender: 'student',
+        text: 'ยืนยันยกเลิกคำขอครับ',
+        time: nowTime,
+        timestamp: Date.now(),
+        dateStr: todayStr,
+      },
+    ]);
+
+    try {
+      const res = await fetch(`/api/requests/${requestId}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          student_id: user?.id || 'user-stu-akkaracha',
+        }),
+      });
+      const data = await res.json();
+
+      if (data.success && data.request) {
+        const cancelledReq: LeaveRequest = data.request;
+        setLatestRequest((prev) => (prev && prev.id === requestId ? cancelledReq : prev));
+        setMessages((prev) => [
+          ...prev.map((m) =>
+            m.requestCard && m.requestCard.id === requestId
+              ? { ...m, requestCard: cancelledReq }
+              : m
+          ),
+          {
+            id: `bot-cancelled-${Date.now()}`,
+            sender: 'bot',
+            text: `✅ ยกเลิกคำร้อง ${cancelledReq.request_code} เรียบร้อยแล้วครับ\nระบบได้นำคำร้องออกจากคิวรอพิจารณาของครูผู้สอนแล้ว และบันทึกประวัติการยกเลิกไว้ในระบบ หากต้องการยื่นคำร้องใหม่สามารถเลือกจากเมนูด้านล่างได้เลยครับ`,
+            time: nowTime,
+            timestamp: Date.now() + 50,
+            dateStr: todayStr,
+            poweredBy: 'Google Gemini AI',
+            options: MAIN_MENU_OPTIONS,
+          },
+        ]);
+
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('sgp_request_updated'));
+          localStorage.setItem('sgp_last_action', Date.now().toString());
+        }
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-cancel-fail-${Date.now()}`,
+            sender: 'bot',
+            text: `⚠️ ${data.error || 'ไม่สามารถยกเลิกคำร้องได้ในขณะนี้ครับ'}`,
+            time: nowTime,
+            timestamp: Date.now() + 50,
+            dateStr: todayStr,
+            poweredBy: 'Google Gemini AI',
+            options: [{ label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' }],
+          },
+        ]);
+      }
+    } catch (err) {
+      console.error('Cancel request error:', err);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `bot-cancel-err-${Date.now()}`,
+          sender: 'bot',
+          text: 'เกิดข้อผิดพลาดในการเชื่อมต่อเพื่อยกเลิกคำร้อง กรุณาลองใหม่อีกครั้งครับ',
+          time: nowTime,
+          timestamp: Date.now() + 50,
+          dateStr: todayStr,
+          poweredBy: 'Google Gemini AI',
+          options: [{ label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' }],
+        },
+      ]);
+    } finally {
+      setIsSubmitting(false);
+      setTimeout(() => scrollToBottom(true), 80);
+    }
+  };
+
   // Teacher Action: Approve or Reject
-  const handleTeacherAction = async (requestId: string, action: 'approve' | 'reject') => {
+  const handleTeacherAction = async (requestId: string, action: 'approve' | 'reject', demoOverride = false) => {
     if (isSubmitting) return;
     setIsSubmitting(true);
 
@@ -1628,11 +1820,32 @@ function ChatContent() {
         body: JSON.stringify({
           action,
           approver_id: user?.id || 'demo-teacher',
+          approver_role: user?.role,
+          demo_override: demoOverride,
           step: userStep > 0 ? userStep : 1,
         }),
       });
 
       const data = await res.json();
+      if (!data.success) {
+        const now = new Date();
+        const nowTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-auth-deny-${Date.now()}`,
+            sender: 'bot',
+            text: `⚠️ ${data.error || 'คุณไม่มีสิทธิ์ดำเนินการในขั้นตอนนี้ครับ'}`,
+            time: nowTime,
+            timestamp: Date.now(),
+            dateStr: todayStr,
+            poweredBy: 'Google Gemini AI',
+            options: TEACHER_MENU_OPTIONS,
+          },
+        ]);
+        return;
+      }
       if (data.success && data.request) {
         const updated = data.request;
 
@@ -2078,21 +2291,13 @@ function ChatContent() {
               </button>
             )}
 
-            {isApprover ? (
+            {isApprover && (
               <Link
                 href="/approver"
                 className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-semibold rounded-full flex items-center gap-1.5 shadow-sm transition-all"
               >
                 <UserCheck className="w-3.5 h-3.5" />
                 <span>คิวอนุมัติ</span>
-              </Link>
-            ) : (
-              <Link
-                href="/gate"
-                className="px-3 py-1.5 bg-[#0077D7] hover:bg-[#0066CC] active:scale-95 text-white text-xs font-semibold rounded-full flex items-center gap-1.5 shadow-sm transition-all"
-              >
-                <ScanFace className="w-3.5 h-3.5" />
-                <span>เปิดไม้กั้น</span>
               </Link>
             )}
           </div>
@@ -2230,6 +2435,8 @@ function ChatContent() {
                                       ? 'bg-gradient-to-r from-[#0077D7] to-[#0066CC] hover:from-[#0066CC] hover:to-[#0055AA] text-white border-transparent shadow-xs'
                                       : opt.variant === 'success'
                                       ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white border-transparent shadow-xs'
+                                      : opt.variant === 'danger'
+                                      ? 'bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white border-transparent shadow-xs'
                                       : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200 hover:border-blue-300'
                                   }`}
                                 >
@@ -2268,6 +2475,8 @@ function ChatContent() {
                             ? 'อนุมัติคำขอครบ 5 ขั้นแล้ว ✓'
                             : m.requestCard.overall_status === 'rejected'
                             ? 'ไม่อนุมัติ ✕'
+                            : m.requestCard.overall_status === 'cancelled'
+                            ? 'ยกเลิกคำขอแล้ว ✕'
                             : `กำลังพิจารณา (ขั้นที่ ${m.requestCard.current_step}/5)`}
                         </span>
                         <span className="font-mono text-white/80 text-[11px]">{m.requestCard.request_code}</span>
@@ -2301,6 +2510,8 @@ function ChatContent() {
                               ? 'อนุมัติครบ 5 ขั้น ✓'
                               : m.requestCard.overall_status === 'rejected'
                               ? 'ไม่ผ่านการอนุมัติ ✕'
+                              : m.requestCard.overall_status === 'cancelled'
+                              ? 'ยกเลิกคำขอแล้ว ✕'
                               : `ขั้นที่ ${m.requestCard.current_step}/5`}
                           </span>
                         </div>
@@ -2506,22 +2717,22 @@ function ChatContent() {
                         ) : isApprover ? (
                           <div className="pt-2 border-t border-white/20 space-y-1.5">
                             {m.requestCard.overall_status === 'pending' ? (
-                              user?.role === 'admin' || m.requestCard.current_step === userStep ? (
+                              isAssignedToCurrentStep(m.requestCard) ? (
                                 <div className="space-y-1.5">
                                   <div className="text-[11px] text-blue-100 font-medium text-center">
-                                    รอดำเนินการในขั้นของ{getUserDisplayName(user)}:
+                                    รอดำเนินการในขั้นที่ {m.requestCard.current_step}/5 ({getUserDisplayName(user)}):
                                   </div>
                                   <div className="grid grid-cols-2 gap-2">
                                     <button
-                                      onClick={() => handleTeacherAction(m.requestCard!.id, 'approve')}
+                                      onClick={() => handleTeacherAction(m.requestCard!.id, 'approve', false)}
                                       disabled={isSubmitting}
                                       className="py-2.5 px-3 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer"
                                     >
                                       <CheckCircle2 className="w-4 h-4" />
-                                      <span>{userStep === 5 ? '✓ อนุมัติขั้นสุดท้าย' : '✓ อนุมัติส่งต่อ'}</span>
+                                      <span>{m.requestCard.current_step === 5 ? '✓ อนุมัติขั้นสุดท้าย' : '✓ อนุมัติส่งต่อ'}</span>
                                     </button>
                                     <button
-                                      onClick={() => handleTeacherAction(m.requestCard!.id, 'reject')}
+                                      onClick={() => handleTeacherAction(m.requestCard!.id, 'reject', false)}
                                       disabled={isSubmitting}
                                       className="py-2.5 px-3 bg-rose-500/80 hover:bg-rose-600 active:scale-95 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
                                     >
@@ -2538,11 +2749,17 @@ function ChatContent() {
                                       <span>กำลังรอการพิจารณาในขั้นที่ {m.requestCard.current_step}/5:</span>
                                     </div>
                                     <p className="text-[11px] text-amber-200 mt-0.5 font-bold">
-                                      {getRoleTitleForStep(m.requestCard.current_step)}
+                                      {getUserDisplayName(
+                                        m.requestCard.current_step === 1 ? m.requestCard.step1_approver_name :
+                                        m.requestCard.current_step === 2 ? m.requestCard.step2_approver_name :
+                                        m.requestCard.current_step === 3 ? m.requestCard.step3_approver_name :
+                                        m.requestCard.current_step === 4 ? m.requestCard.step4_approver_name :
+                                        m.requestCard.step5_approver_name
+                                      )} ({getRoleTitleForStep(m.requestCard.current_step)})
                                     </p>
                                   </div>
                                   <button
-                                    onClick={() => handleTeacherAction(m.requestCard!.id, 'approve')}
+                                    onClick={() => handleTeacherAction(m.requestCard!.id, 'approve', true)}
                                     disabled={isSubmitting}
                                     className="w-full py-2 px-3 bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-600 hover:to-emerald-700 active:scale-95 text-white text-[11px] font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer"
                                     title="อนุมัติข้ามขั้นตอนเพื่อการสาธิตอย่างรวดเร็ว"
@@ -2553,18 +2770,14 @@ function ChatContent() {
                                 </div>
                               )
                             ) : m.requestCard.overall_status === 'approved' ? (
-                              <div className="space-y-2">
-                                <div className="bg-emerald-500/25 border border-emerald-400/40 rounded-xl p-2.5 text-center text-xs text-white font-bold flex items-center justify-center gap-1.5">
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                                  <span>อนุมัติครบ 5 ขั้นแล้ว (ส่งข้อมูลเข้าป้อมยามเรียบร้อย)</span>
-                                </div>
-                                <Link
-                                  href="/gate"
-                                  className="w-full py-2.5 bg-white hover:bg-emerald-50 text-emerald-800 text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all"
-                                >
-                                  <ScanFace className="w-4 h-4 text-emerald-700" />
-                                  <span>📷 ไปที่หน้าสแกนไม้กั้นประตู 1 (ทดสอบเปิดไม้กั้น)</span>
-                                </Link>
+                              <div className="bg-emerald-500/25 border border-emerald-400/40 rounded-xl p-2.5 text-center text-xs text-white font-bold flex items-center justify-center gap-1.5">
+                                <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                                <span>อนุมัติครบ 5 ขั้นแล้ว (ส่งสิทธิ์เข้าป้อมยามประตู 1 เรียบร้อย)</span>
+                              </div>
+                            ) : m.requestCard.overall_status === 'cancelled' ? (
+                              <div className="bg-slate-500/30 border border-white/25 rounded-xl p-2 text-center text-xs text-white/90 font-bold flex items-center justify-center gap-1.5">
+                                <XCircle className="w-4 h-4 text-slate-200" />
+                                <span>คำร้องถูกยกเลิกโดยนักศึกษาแล้ว</span>
                               </div>
                             ) : (
                               <div className="bg-rose-500/20 border border-rose-400/30 rounded-xl p-2 text-center text-xs text-white font-bold flex items-center justify-center gap-1.5">
@@ -2574,19 +2787,41 @@ function ChatContent() {
                             )}
                           </div>
                         ) : (
-                          <div className="pt-2 border-t border-white/20">
+                          <div className="pt-2 border-t border-white/20 space-y-2">
                             {m.requestCard.overall_status === 'approved' ? (
-                              <Link
-                                href="/gate"
-                                className="w-full py-2.5 bg-white hover:bg-emerald-50 text-emerald-800 text-xs font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all"
-                              >
-                                <ScanFace className="w-4 h-4 text-emerald-600" />
-                                <span>สแกนใบหน้าเพื่อเปิดไม้กั้นอัตโนมัติ (อนุมัติแล้ว ✓)</span>
-                              </Link>
-                            ) : (
-                              <div className="bg-white/10 rounded-xl p-2.5 text-center text-xs text-blue-100">
-                                <span>กำลังรอการพิจารณา (ขั้นที่ {m.requestCard.current_step}/5: {getRoleTitleForStep(m.requestCard.current_step)})</span>
+                              <div className="w-full py-2.5 px-3 bg-emerald-500/25 border border-emerald-300/40 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2">
+                                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                                <span>อนุมัติครบ 5 ขั้นแล้ว ✓ เดินไปสแกนใบหน้าที่ประตู 1 ได้เลย</span>
                               </div>
+                            ) : m.requestCard.overall_status === 'cancelled' ? (
+                              <div className="bg-slate-900/30 border border-white/20 rounded-xl p-2.5 text-center text-xs text-white/90 font-semibold flex items-center justify-center gap-1.5">
+                                <XCircle className="w-4 h-4 text-rose-300" />
+                                <span>คำร้องนี้ถูกยกเลิกแล้ว</span>
+                              </div>
+                            ) : m.requestCard.overall_status === 'rejected' ? (
+                              <div className="bg-rose-500/25 border border-rose-400/30 rounded-xl p-2.5 text-center text-xs text-white font-semibold flex items-center justify-center gap-1.5">
+                                <XCircle className="w-4 h-4 text-rose-300" />
+                                <span>คำร้องไม่ได้รับการอนุมัติ</span>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="bg-white/10 rounded-xl p-2.5 text-center text-xs text-blue-100">
+                                  <span>กำลังรอการพิจารณา (ขั้นที่ {m.requestCard.current_step}/5: {getRoleTitleForStep(m.requestCard.current_step)})</span>
+                                </div>
+                                {m.requestCard.overall_status === 'pending' && m.requestCard.current_step === 1 && (
+                                  <div className="flex justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRequestCancelPrompt(m.requestCard!)}
+                                      disabled={isSubmitting}
+                                      className="px-3.5 py-1.5 rounded-xl bg-rose-500/90 hover:bg-rose-600 active:scale-95 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm border border-rose-300/40 transition-all cursor-pointer disabled:opacity-50"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" />
+                                      <span>ยกเลิกคำขอ</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </>
                             )}
                           </div>
                         )}
@@ -2635,6 +2870,8 @@ function ChatContent() {
                 const hasPhoto = Boolean(loc.attachmentPath);
                 const updated = {
                   ...currentSlots,
+                  leave_date: loc.leaveDate,
+                  leave_date_text: loc.leaveDateLabel,
                   destination_name: loc.name,
                   destination_lat: loc.lat,
                   destination_lng: loc.lng,
@@ -2656,7 +2893,7 @@ function ChatContent() {
                 const nowTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                 const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-                const summaryText = `📍 ${loc.name} • เวลา ${loc.startTime} - ${
+                const summaryText = `📍 ${loc.name} • วันที่ ${loc.leaveDateLabel} • เวลา ${loc.startTime} - ${
                   loc.endTime === 'ไม่กลับ' ? 'ไม่กลับเข้าวิทยาลัย' : loc.endTime + ' น.'
                 } (${loc.isReturnRequired === 1 ? 'ต้องกลับวิทยาลัย' : 'กลับบ้านเลย'})${
                   hasPhoto ? ' 📎 [แนบภาพหลักฐานแล้ว ✓]' : ''
@@ -2677,7 +2914,7 @@ function ChatContent() {
                     ? {
                         id: `bot-confirm-${Date.now()}`,
                         sender: 'bot',
-                        text: `บันทึกพิกัด ช่วงเวลา และภาพหลักฐานเรียบร้อยครับ ✅\n(สถานที่: ${loc.name} | เวลา: ${
+                        text: `บันทึกพิกัด วันที่ ช่วงเวลา และภาพหลักฐานเรียบร้อยครับ ✅\n(สถานที่: ${loc.name} | วันที่: ${loc.leaveDateLabel} | เวลา: ${
                           loc.startTime
                         } - ${loc.endTime === 'ไม่กลับ' ? 'ไม่กลับเข้าวิทยาลัย' : loc.endTime + ' น.'})\n\nพร้อมยื่นคำร้องขออนุญาตออกนอกวิทยาลัยหรือไม่ครับ?`,
                         time: nowTime,
@@ -2689,7 +2926,7 @@ function ChatContent() {
                     : {
                         id: `bot-attach-${Date.now()}`,
                         sender: 'bot',
-                        text: `บันทึกพิกัดและช่วงเวลาเรียบร้อยครับ ✅\n(สถานที่: ${loc.name} | เวลา: ${
+                        text: `บันทึกพิกัด วันที่ และช่วงเวลาเรียบร้อยครับ ✅\n(สถานที่: ${loc.name} | วันที่: ${loc.leaveDateLabel} | เวลา: ${
                           loc.startTime
                         } - ${
                           loc.endTime === 'ไม่กลับ' ? 'ไม่กลับเข้าวิทยาลัย' : loc.endTime + ' น.'

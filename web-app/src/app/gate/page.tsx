@@ -6,11 +6,20 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { GateExitLog } from '@/types';
 import {
+  loadFaceModels,
+  detectSingleFaceFromVideo,
+  extractFaceDescriptorFromImageSrc,
+  findBestFaceMatch,
+  EnrolledFaceRecord,
+  FaceDetectionResult,
+} from '@/lib/faceRecognition';
+import {
   ChevronLeft,
   ScanFace,
   ShieldCheck,
   ShieldAlert,
   Camera,
+  CameraOff,
   CheckCircle2,
   XCircle,
   AlertTriangle,
@@ -23,19 +32,43 @@ import {
   ExternalLink,
   Clock,
   Navigation,
+  LogOut,
 } from 'lucide-react';
 
 export default function GatePage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isLoading, logout } = useAuth();
+
+  // Restrict /gate strictly to Admin (and Guard)
+  useEffect(() => {
+    if (!isLoading) {
+      if (!user) {
+        router.replace('/login');
+      } else if (user.role !== 'admin' && user.role !== 'guard') {
+        router.replace('/');
+      }
+    }
+  }, [user, isLoading, router]);
 
   // Webcam & AI state
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
-  const [selectedDirection, setSelectedDirection] = useState<'exit' | 'return'>('exit');
-  const [demoScenario, setDemoScenario] = useState<'A' | 'B' | 'D'>('A');
+  const [detectedDirection, setDetectedDirection] = useState<'auto' | 'exit' | 'return'>('auto');
+
+  // Real Face Recognition State
+  const [modelsReady, setModelsReady] = useState(false);
+  const [enrolledFaces, setEnrolledFaces] = useState<EnrolledFaceRecord[]>([]);
+  const enrolledFacesRef = useRef<EnrolledFaceRecord[]>([]);
+  const [gateReadyCount, setGateReadyCount] = useState<number>(0);
+  const [liveFaceLabel, setLiveFaceLabel] = useState<string | null>(null);
+
+  const isScanningRef = useRef(false);
+  const gateStateRef = useRef<'closed' | 'opening' | 'open' | 'closing'>('closed');
+  const cooldownUntilRef = useRef<number>(0);
 
   // Verification result
   const [scanResult, setScanResult] = useState<{
@@ -61,6 +94,54 @@ export default function GatePage() {
   const [logs, setLogs] = useState<GateExitLog[]>([]);
   const [esp32Ip, setEsp32Ip] = useState('192.168.1.105');
   const [syncToHardware, setSyncToHardware] = useState(false);
+  const [esp32PingStatus, setEsp32PingStatus] = useState<{
+    checking: boolean;
+    online: boolean | null;
+    text: string;
+  }>({ checking: false, online: null, text: '' });
+
+  const handlePingEsp32 = async () => {
+    if (!esp32Ip.trim()) return;
+    setEsp32PingStatus({ checking: true, online: null, text: 'กำลังเชื่อมต่อบอร์ด ESP32...' });
+    try {
+      const res = await fetch(`/api/gate/hardware?ip=${encodeURIComponent(esp32Ip.trim())}`);
+      const data = await res.json();
+      if (data.success && data.online) {
+        const dist = typeof data.status?.distance_cm === 'number' ? data.status.distance_cm : null;
+        if (dist !== null && dist < 400) setUltrasonicDistance(dist);
+        setEsp32PingStatus({
+          checking: false,
+          online: true,
+          text: `เชื่อมต่อสำเร็จ (${data.status?.mode || 'STA'} • IP: ${data.status?.ip || esp32Ip} • HC-SR04: ${dist ?? '-'} cm)`,
+        });
+      } else {
+        setEsp32PingStatus({
+          checking: false,
+          online: false,
+          text: data.error || 'ไม่สามารถติดต่อบอร์ด ESP32 ได้',
+        });
+      }
+    } catch {
+      setEsp32PingStatus({
+        checking: false,
+        online: false,
+        text: 'เกิดข้อผิดพลาดในการทดสอบเชื่อมต่อบอร์ด',
+      });
+    }
+  };
+
+  const sendHardwareDeny = (reasonAscii: string) => {
+    if (!syncToHardware || !esp32Ip.trim()) return;
+    fetch('/api/gate/hardware', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ip: esp32Ip.trim(),
+        command: 'deny',
+        reason: reasonAscii,
+      }),
+    }).catch(() => {});
+  };
 
   const fetchLogs = async () => {
     try {
@@ -74,55 +155,154 @@ export default function GatePage() {
     }
   };
 
+  const fetchGateReadyCount = async () => {
+    try {
+      const res = await fetch('/api/requests');
+      const data = await res.json();
+      if (data.success && Array.isArray(data.requests)) {
+        const ready = data.requests.filter(
+          (r: any) =>
+            (r.overall_status === 'approved' && r.synced_to_gate === 1) ||
+            (r.overall_status === 'completed_exit' && r.is_return_required !== 0)
+        );
+        setGateReadyCount(ready.length);
+      }
+    } catch {}
+  };
+
+  // Load AI Face Recognition Models & Enrolled Student Face Embeddings
   useEffect(() => {
     fetchLogs();
+    fetchGateReadyCount();
+    const reqInterval = setInterval(fetchGateReadyCount, 5000);
+
+    let cancelled = false;
+    (async () => {
+      try {
+        await loadFaceModels();
+        if (cancelled) return;
+        setModelsReady(true);
+
+        const res = await fetch('/api/face/embeddings');
+        const data = await res.json();
+        if (!cancelled && data.success && Array.isArray(data.embeddings)) {
+          const list: EnrolledFaceRecord[] = [...data.embeddings];
+
+          // Auto-backfill 128-D descriptors for legacy photo-only enrollments
+          for (let i = 0; i < list.length; i++) {
+            const item = list[i];
+            if ((!item.embedding_vector || item.embedding_vector.length !== 128) && item.snapshot_straight) {
+              try {
+                const vec = await extractFaceDescriptorFromImageSrc(item.snapshot_straight);
+                if (vec && vec.length === 128) {
+                  list[i] = { ...item, embedding_vector: vec };
+                  fetch('/api/face/embeddings', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id: item.user_id, embedding_vector: vec }),
+                  }).catch(() => {});
+                }
+              } catch {
+                // Skip if image has no detectable face
+              }
+            }
+          }
+
+          if (!cancelled) {
+            enrolledFacesRef.current = list;
+            setEnrolledFaces(list);
+          }
+        }
+      } catch (err) {
+        console.error('Face model init error:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      clearInterval(reqInterval);
+    };
   }, []);
 
   // Camera initialization
+  const streamRef = useRef<MediaStream | null>(null);
+
   const startCamera = async () => {
+    setCameraError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480 },
-      });
-      setCameraStream(stream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      } catch {
+        // Fallback for USB webcams that reject specific resolution constraints
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
+      streamRef.current = stream;
+      setCameraStream(stream);
       setCameraActive(true);
     } catch (err) {
       console.warn('Webcam not accessible:', err);
+      setCameraError('ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบสิทธิ์หรือการเชื่อมต่อเว็บแคม');
       setCameraActive(false);
     }
   };
 
   const stopCamera = () => {
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((track) => track.stop());
+    const activeStream = streamRef.current || cameraStream;
+    if (activeStream) {
+      activeStream.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
       setCameraStream(null);
     }
     setCameraActive(false);
   };
 
+  // Attach MediaStream to <video> AFTER it mounts into the DOM
   useEffect(() => {
-    startCamera();
+    if (cameraActive && cameraStream && videoRef.current) {
+      videoRef.current.srcObject = cameraStream;
+      videoRef.current.play().catch((err) => {
+        console.warn('Video play error:', err);
+      });
+    }
+  }, [cameraActive, cameraStream]);
+
+  // Camera starts OFF by default; clean up tracks on unmount
+  useEffect(() => {
     return () => {
       stopCamera();
     };
   }, []);
 
   // Trigger Gate Open Sequence
-  const triggerGateOpen = (studentName: string, reqCode: string) => {
+  const triggerGateOpen = (
+    studentName: string,
+    reqCode: string,
+    studentCode = '',
+    direction: 'exit' | 'return' = 'exit'
+  ) => {
     // 1. Relay Pulse 0.5s & Green LED
     setRelayPulse(true);
     setLedStatus('green');
-    setLcdLine1(`PASS: ${studentName.slice(0, 15)}`);
-    setLcdLine2(`${reqCode} [GATE OPEN]`);
+    setLcdLine1(`${direction === 'return' ? 'RET' : 'EXIT'}: ${(studentCode || studentName).slice(0, 10)}`);
+    setLcdLine2(`${reqCode} OK`);
 
-    // Hardware HTTP request if enabled
-    if (syncToHardware && esp32Ip) {
-      fetch(`http://${esp32Ip}/gate/open`, { method: 'POST', mode: 'no-cors' }).catch((e) =>
-        console.log('Hardware webhook sent')
-      );
+    // Forward command through Next.js server-side proxy (prevents HTTPS->HTTP Mixed Content block)
+    if (syncToHardware && esp32Ip.trim()) {
+      fetch('/api/gate/hardware', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ip: esp32Ip.trim(),
+          command: 'open',
+          student_code: studentCode || 'PASS',
+          code: reqCode || '#GP-2569',
+          direction,
+        }),
+      }).catch(() => {});
     }
 
     setTimeout(() => {
@@ -147,6 +327,11 @@ export default function GatePage() {
     }, 1000);
   };
 
+  // Keep gateStateRef synced for Auto-Scan loop
+  useEffect(() => {
+    gateStateRef.current = gateState;
+  }, [gateState]);
+
   const closeGate = () => {
     setGateState('closed');
     setGateArmAngle(0);
@@ -154,70 +339,234 @@ export default function GatePage() {
     setLcdLine1('SMART GATE PASS');
     setLcdLine2('GATE 1: READY');
     setCountdown(null);
+    setDetectedDirection('auto');
   };
 
-  // Perform Face Scan Verification
-  const handleVerifyScan = async (scenario = demoScenario) => {
+  // Verify a detected real face descriptor against enrolled students + active leave requests
+  const verifyDetectedFace = async (detection: FaceDetectionResult) => {
+    if (isScanningRef.current) return;
+    isScanningRef.current = true;
     setIsScanning(true);
     setScanResult(null);
 
     try {
+      const enrolled = enrolledFacesRef.current.filter(
+        (e) => e.embedding_vector && e.embedding_vector.length === 128
+      );
+
+      if (enrolled.length === 0) {
+        setScanResult({
+          authorized: false,
+          message: 'ยังไม่มีข้อมูลใบหน้านักเรียนที่ลงทะเบียนในระบบ (ให้นักเรียนลงทะเบียนใบหน้าก่อน)',
+        });
+        setLedStatus('red');
+        setLcdLine1('NO FACE DATA');
+        setLcdLine2('ENROLL FIRST');
+        cooldownUntilRef.current = Date.now() + 4000;
+        return;
+      }
+
+      const match = findBestFaceMatch(detection.descriptor, enrolled, 0.55);
+
+      if (!match.matched || !match.student) {
+        setScanResult({
+          authorized: false,
+          message: 'ไม่พบข้อมูลใบหน้าในระบบ (บุคคลภายนอกหรือยังไม่ได้ลงทะเบียนใบหน้า)',
+          similarityScore: Math.round(match.similarityScore * 1000) / 10,
+        });
+        setLedStatus('red');
+        setLcdLine1('UNKNOWN FACE');
+        setLcdLine2('ACCESS DENIED');
+        sendHardwareDeny('UNKNOWN FACE');
+        cooldownUntilRef.current = Date.now() + 3500;
+        setTimeout(() => {
+          if (gateStateRef.current === 'closed') {
+            setLcdLine1('SMART GATE PASS');
+            setLcdLine2('GATE 1: READY');
+          }
+        }, 3000);
+        return;
+      }
+
+      // Matched a real enrolled student -> verify their active leave request & auto direction
       const res = await fetch('/api/gate/verify-face', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          mock_scenario: scenario,
-          direction: selectedDirection,
-          similarity_score: scenario === 'A' ? 0.954 : scenario === 'B' ? 0.912 : 0.885,
+          student_id: match.student.user_id,
+          direction: 'auto',
+          similarity_score: match.similarityScore,
         }),
       });
 
       const data = await res.json();
+      if (data.direction === 'exit' || data.direction === 'return') {
+        setDetectedDirection(data.direction);
+      }
 
       if (data.success && data.authorized) {
-        // Success
         setScanResult({
           authorized: true,
-          message: data.message,
+          message: `${data.student.full_name}: ${data.message}`,
           studentName: data.student.full_name,
           requestCode: data.request.request_code,
           requestId: data.request.id,
           similarityScore: Math.round(data.similarity_score * 1000) / 10,
         });
 
-        triggerGateOpen(data.student?.full_name || 'STUDENT', data.request?.request_code || '#PASS-AI');
-        await fetchLogs();
-
-        // If exit, navigate to Rider Live Trip Mode automatically
-        if (selectedDirection === 'exit' && data.request?.id) {
-          setTimeout(() => {
-            router.push(`/trip/${data.request.id}`);
-          }, 2400);
-        }
+        cooldownUntilRef.current = Date.now() + 6500;
+        triggerGateOpen(
+          data.student?.full_name || 'STUDENT',
+          data.request?.request_code || '#PASS-AI',
+          data.student?.student_code || match.student.student_code || '',
+          data.direction === 'return' ? 'return' : 'exit'
+        );
+        await Promise.all([fetchLogs(), fetchGateReadyCount()]);
       } else {
-        // Denied
         setScanResult({
           authorized: false,
-          message: data.reason || 'ไม่มีสิทธิ์ออกนอกสถานศึกษา',
-          studentName: data.student?.full_name,
-          similarityScore: data.similarity_score ? Math.round(data.similarity_score * 1000) / 10 : 88.5,
+          message: `${match.student.full_name}: ${data.reason || 'ยังไม่มีคำร้องที่อนุมัติครบ 5 ขั้น'}`,
+          studentName: match.student.full_name,
+          similarityScore: Math.round(match.similarityScore * 1000) / 10,
         });
 
-        // Buzz & LCD Denied
+        cooldownUntilRef.current = Date.now() + 4500;
         setLedStatus('red');
         setLcdLine1('ACCESS DENIED');
-        setLcdLine2(data.reason ? data.reason.slice(0, 16) : 'UNAUTHORIZED');
+        setLcdLine2(data.reason ? data.reason.slice(0, 16) : 'NO ACTIVE PASS');
+        sendHardwareDeny('NO ACTIVE PASS');
         setTimeout(() => {
-          setLcdLine1('SMART GATE PASS');
-          setLcdLine2('GATE 1: READY');
+          if (gateStateRef.current === 'closed') {
+            setLcdLine1('SMART GATE PASS');
+            setLcdLine2('GATE 1: READY');
+          }
         }, 3000);
       }
     } catch (err) {
-      console.error(err);
+      console.error('Face verification error:', err);
+      cooldownUntilRef.current = Date.now() + 3000;
     } finally {
+      isScanningRef.current = false;
       setIsScanning(false);
     }
   };
+
+  // Manual Face Scan Button Handler
+  const handleVerifyScan = async () => {
+    if (!cameraActive || !videoRef.current) {
+      setScanResult({
+        authorized: false,
+        message: 'กรุณากดปุ่ม "เปิดกล้อง" ด้านบนก่อนสแกนใบหน้าครับ',
+      });
+      return;
+    }
+    if (!modelsReady) {
+      setScanResult({
+        authorized: false,
+        message: 'กำลังโหลดโมเดล AI จดจำใบหน้า กรุณารอสักครู่ครับ...',
+      });
+      return;
+    }
+
+    isScanningRef.current = false; // Allow immediate manual trigger
+    const det = await detectSingleFaceFromVideo(videoRef.current);
+    if (!det) {
+      setScanResult({
+        authorized: false,
+        message: 'ไม่พบใบหน้าหน้ากล้อง กรุณายืนให้เห็นใบหน้าชัดเจนในกรอบครับ',
+      });
+      return;
+    }
+    await verifyDetectedFace(det);
+  };
+
+  // Real-time Auto-Scan & Bounding Box Loop when Camera is ON
+  useEffect(() => {
+    if (!cameraActive || !modelsReady) {
+      setLiveFaceLabel(null);
+      if (overlayCanvasRef.current) {
+        const ctx = overlayCanvasRef.current.getContext('2d');
+        ctx?.clearRect(0, 0, overlayCanvasRef.current.width, overlayCanvasRef.current.height);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+
+    const runLoop = async () => {
+      if (cancelled) return;
+      const video = videoRef.current;
+      const canvas = overlayCanvasRef.current;
+
+      if (video && video.readyState >= 2 && video.videoWidth > 0) {
+        try {
+          const det = await detectSingleFaceFromVideo(video);
+          if (cancelled) return;
+
+          if (canvas) {
+            if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+            }
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+              if (det) {
+                const enrolled = enrolledFacesRef.current.filter(
+                  (e) => e.embedding_vector && e.embedding_vector.length === 128
+                );
+                const match = findBestFaceMatch(det.descriptor, enrolled, 0.55);
+                const { x, y, width, height } = det.box;
+                const isKnown = match.matched && match.student;
+
+                ctx.strokeStyle = isKnown ? '#10b981' : '#f43f5e';
+                ctx.lineWidth = 3;
+                ctx.strokeRect(x, y, width, height);
+
+                const labelText = isKnown
+                  ? `${match.student!.full_name} (${Math.round(match.similarityScore * 100)}%)`
+                  : 'ไม่พบใบหน้าในระบบ';
+                setLiveFaceLabel(labelText);
+
+                ctx.font = 'bold 14px sans-serif';
+                const textW = ctx.measureText(labelText).width;
+                ctx.fillStyle = isKnown ? 'rgba(16, 185, 129, 0.9)' : 'rgba(244, 63, 94, 0.9)';
+                ctx.fillRect(x, Math.max(0, y - 24), textW + 14, 22);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(labelText, x + 7, Math.max(15, y - 8));
+
+                // Auto-Scan trigger when face detected & not in cooldown & gate closed
+                if (
+                  !isScanningRef.current &&
+                  gateStateRef.current === 'closed' &&
+                  Date.now() > cooldownUntilRef.current
+                ) {
+                  await verifyDetectedFace(det);
+                }
+              } else {
+                setLiveFaceLabel(null);
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('Auto-scan frame error:', err);
+        }
+      }
+
+      if (!cancelled) {
+        timerId = setTimeout(runLoop, 700);
+      }
+    };
+
+    timerId = setTimeout(runLoop, 500);
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
+  }, [cameraActive, modelsReady]);
 
   // Guard Emergency Manual Override
   const handleManualOverride = async () => {
@@ -241,25 +590,42 @@ export default function GatePage() {
     }
   };
 
+  if (isLoading || !user || (user.role !== 'admin' && user.role !== 'guard')) {
+    return null;
+  }
+
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-4 md:space-y-6 w-full mx-auto">
       {/* Header */}
-      <div className="flex items-center justify-between pt-2">
-        <div className="flex items-center gap-2">
-          <Link href="/" className="p-1 -ml-1 text-slate-700 hover:text-slate-900">
-            <ChevronLeft className="w-6 h-6" />
-          </Link>
+      <div className="flex items-center justify-between pt-2 gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-slate-900 text-emerald-400 flex items-center justify-center shadow-sm shrink-0">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
           <div>
             <h1 className="text-base md:text-lg font-bold text-slate-900 leading-tight">
-              จุดสแกนใบหน้า & ไม้กั้นอัตโนมัติ
+              แผงควบคุม Admin • สแกนใบหน้า & ไม้กั้นอัตโนมัติ
             </h1>
             <p className="text-[11px] md:text-xs text-slate-500">ป้อมยามประตู 1 • วิทยาลัยการอาชีพองครักษ์</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-200 text-xs font-bold">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>AI Online</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-200 text-xs font-bold">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span>AI Online</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              router.replace('/login');
+            }}
+            className="flex items-center gap-1 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-full border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>ออกจากระบบ</span>
+          </button>
         </div>
       </div>
 
@@ -267,79 +633,64 @@ export default function GatePage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Left Column: Camera Scanner & Controls */}
         <div className="space-y-4">
-          {/* Direction & Scenario Selector (Demo Toolbar) */}
+          {/* Auto Direction Status & Camera Control Toolbar */}
           <div className="bg-slate-900 text-white rounded-2xl p-3 shadow-sm border border-slate-800 text-xs space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-slate-300">ทิศทางการผ่าน:</span>
-              <div className="bg-slate-800 p-0.5 rounded-xl flex gap-1">
-                <button
-                  onClick={() => setSelectedDirection('exit')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                    selectedDirection === 'exit' ? 'bg-blue-600 text-white' : 'text-slate-400'
-                  }`}
-                >
-                  ขาออก (Exit)
-                </button>
-                <button
-                  onClick={() => setSelectedDirection('return')}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                    selectedDirection === 'return' ? 'bg-emerald-600 text-white' : 'text-slate-400'
-                  }`}
-                >
-                  ขากลับ (Return)
-                </button>
-              </div>
+              <span
+                className={`px-3 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1.5 border ${
+                  detectedDirection === 'exit'
+                    ? 'bg-blue-600/20 text-blue-300 border-blue-500/40'
+                    : detectedDirection === 'return'
+                    ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-slate-800 text-cyan-300 border-slate-700'
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>
+                  {detectedDirection === 'exit'
+                    ? 'ตรวจพบอัตโนมัติ: ขาออก (Exit)'
+                    : detectedDirection === 'return'
+                    ? 'ตรวจพบอัตโนมัติ: ขากลับ (Return)'
+                    : 'ตรวจจับอัตโนมัติ (ขาออก / ขากลับ)'}
+                </span>
+              </span>
             </div>
 
-            {/* Demo Persona Quick Selectors */}
-            <div>
-              <span className="text-[10px] text-slate-400 block mb-1">เลือกสถานการณ์จำลองสำหรับสาธิต:</span>
-              <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                <button
-                  onClick={() => {
-                    setDemoScenario('A');
-                    handleVerifyScan('A');
-                  }}
-                  className={`py-1.5 px-2 rounded-xl font-bold truncate transition-all ${
-                    demoScenario === 'A'
-                      ? 'bg-emerald-600 text-white ring-2 ring-emerald-400'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+            {/* Camera On/Off Toggle Control */}
+            <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full ${
+                    cameraActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
                   }`}
-                  title="Scenario A: นายอัครชา อนุมัติครบ 5 ขั้นแล้ว"
-                >
-                  🟢 อัครชา (ผ่าน ✓)
-                </button>
-
-                <button
-                  onClick={() => {
-                    setDemoScenario('B');
-                    handleVerifyScan('B');
-                  }}
-                  className={`py-1.5 px-2 rounded-xl font-bold truncate transition-all ${
-                    demoScenario === 'B'
-                      ? 'bg-amber-600 text-white ring-2 ring-amber-400'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
-                  title="Scenario B: นายนัฐพล รอขั้น 5 รอง ผอ."
-                >
-                  🟡 นัฐพล (รอขั้น 5)
-                </button>
-
-                <button
-                  onClick={() => {
-                    setDemoScenario('D');
-                    handleVerifyScan('D');
-                  }}
-                  className={`py-1.5 px-2 rounded-xl font-bold truncate transition-all ${
-                    demoScenario === 'D'
-                      ? 'bg-rose-700 text-white ring-2 ring-rose-400'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
-                  title="Scenario D: นายสมชาย ไม่อนุมัติ"
-                >
-                  🔴 สมชาย (ไม่อนุมัติ)
-                </button>
+                />
+                <span className="text-[11px] font-semibold text-slate-300">
+                  {cameraActive ? 'กล้องเว็บแคมเปิดใช้งานอยู่' : 'กล้องเว็บแคมปิดอยู่'}
+                </span>
               </div>
+
+              <button
+                type="button"
+                onClick={() => (cameraActive ? stopCamera() : startCamera())}
+                className={`px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-sm ${
+                  cameraActive
+                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+              >
+                {cameraActive ? (
+                  <>
+                    <CameraOff className="w-3.5 h-3.5" />
+                    <span>ปิดกล้อง</span>
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>เปิดกล้อง</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
 
@@ -347,11 +698,22 @@ export default function GatePage() {
           <div className="bg-slate-900 rounded-3xl p-3 border border-slate-800 shadow-md relative overflow-hidden">
             <div className="aspect-video bg-black rounded-2xl overflow-hidden relative flex items-center justify-center">
               {cameraActive ? (
-                <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+                <>
+                  <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+                  <canvas
+                    ref={overlayCanvasRef}
+                    className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+                  />
+                </>
               ) : (
-                <div className="text-center text-slate-500 text-xs p-4 flex flex-col items-center">
-                  <Camera className="w-8 h-8 mb-2 opacity-50" />
-                  <span>ไม่พบกล้องเว็บแคม (ระบบจำลองภาพพร้อมสแกน)</span>
+                <div className="text-center text-slate-400 text-xs p-4 flex flex-col items-center">
+                  <CameraOff className="w-8 h-8 mb-2 opacity-50" />
+                  <span className="font-semibold text-slate-300">
+                    {cameraError || 'กล้องปิดอยู่'}
+                  </span>
+                  <span className="text-[11px] text-slate-500 mt-1">
+                    กดปุ่ม &quot;เปิดกล้อง&quot; ด้านบนเพื่อเริ่มสแกนใบหน้าอัตโนมัติ
+                  </span>
                 </div>
               )}
 
@@ -380,9 +742,22 @@ export default function GatePage() {
               </div>
 
               {/* Live Floating Tag */}
-              <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-white text-[10px] font-mono flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping"></span>
-                <span>LIVE 30 FPS</span>
+              <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/70 backdrop-blur-md text-white text-[10px] font-mono flex items-center gap-1.5">
+                <span className={`w-1.5 h-1.5 rounded-full ${cameraActive ? 'bg-emerald-400 animate-ping' : 'bg-slate-400'}`}></span>
+                <span>
+                  {!modelsReady
+                    ? 'LOADING AI MODEL...'
+                    : cameraActive
+                    ? liveFaceLabel || 'AUTO-SCAN READY'
+                    : 'STANDBY'}
+                </span>
+              </div>
+
+              {/* Enrolled Faces & Ready Passes Counter */}
+              <div className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-black/70 backdrop-blur-md text-slate-200 text-[10px] font-medium flex items-center gap-2">
+                <span>👤 ใบหน้า: {enrolledFaces.filter((e) => e.embedding_vector?.length === 128).length}</span>
+                <span className="text-slate-500">|</span>
+                <span className="text-emerald-300 font-bold">🎫 พร้อมผ่าน: {gateReadyCount}</span>
               </div>
 
               {/* Result Alert Pill */}
@@ -408,7 +783,7 @@ export default function GatePage() {
             </div>
 
             {/* Rider Live Trip Mode Link if authorized for exit */}
-            {scanResult?.authorized && scanResult.requestId && selectedDirection === 'exit' && (
+            {scanResult?.authorized && scanResult.requestId && detectedDirection === 'exit' && (
               <div className="mt-2.5 p-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg flex items-center justify-between animate-fadeIn">
                 <div className="flex items-center gap-2">
                   <Navigation className="w-5 h-5 animate-pulse text-emerald-200" />
@@ -576,20 +951,46 @@ export default function GatePage() {
               </div>
 
               {syncToHardware && (
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={esp32Ip}
-                    onChange={(e) => setEsp32Ip(e.target.value)}
-                    placeholder="IP บอร์ด ESP32 เช่น 192.168.1.105"
-                    className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
-                  />
-                  <button
-                    onClick={() => alert(`ทดสอบ Ping ไปยัง http://${esp32Ip}/gate/open`)}
-                    className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-semibold"
-                  >
-                    Ping
-                  </button>
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={esp32Ip}
+                      onChange={(e) => setEsp32Ip(e.target.value)}
+                      placeholder="IP บอร์ด ESP32 เช่น 192.168.1.105 หรือ 192.168.4.1"
+                      className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEsp32Ip('192.168.4.1')}
+                      className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#0066CC] border border-blue-200 rounded-xl text-[11px] font-bold cursor-pointer shrink-0"
+                      title="ใช้ IP มาตรฐานของโหมด AP (OICEC_GATE_AP)"
+                    >
+                      AP Mode
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePingEsp32}
+                      disabled={esp32PingStatus.checking}
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white rounded-xl text-xs font-semibold cursor-pointer shrink-0"
+                    >
+                      {esp32PingStatus.checking ? '...' : 'Ping'}
+                    </button>
+                  </div>
+                  {esp32PingStatus.text && (
+                    <div
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border ${
+                        esp32PingStatus.online === true
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : esp32PingStatus.online === false
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {esp32PingStatus.online === true ? '🟢 ' : esp32PingStatus.online === false ? '🔴 ' : '⏳ '}
+                      {esp32PingStatus.text}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

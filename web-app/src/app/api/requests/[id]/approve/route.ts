@@ -10,7 +10,7 @@ export async function POST(
   try {
     const { id } = await params;
     const body = await req.json();
-    const { action, remark, approver_id, approver_role } = body;
+    const { action, remark, approver_id, approver_role, demo_override } = body;
 
     if (!action || !['approve', 'reject'].includes(action)) {
       return NextResponse.json({ success: false, error: 'กรุณาระบุ action เป็น approve หรือ reject' }, { status: 400 });
@@ -21,7 +21,38 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'ไม่พบคำร้องขออนุญาต' }, { status: 404 });
     }
 
+    if (request.overall_status !== 'pending') {
+      return NextResponse.json({ success: false, error: 'คำร้องนี้ไม่ได้อยู่ในสถานะรอพิจารณาแล้ว' }, { status: 400 });
+    }
+
     const currentStep = request.current_step;
+
+    // Strict person-level step ownership check (unless admin or explicit demo_override)
+    const assignedApproverByStep: Record<number, string | null | undefined> = {
+      1: request.step1_teacher_id,
+      2: request.step2_advisor_id,
+      3: request.step3_dept_head_id,
+      4: request.step4_discipline_id,
+      5: request.step5_deputy_id,
+    };
+    const expectedApproverId = assignedApproverByStep[currentStep];
+    const approverUser = approver_id
+      ? queryOne<{ id: string; role: string }>(`SELECT id, role FROM users WHERE id = ?`, approver_id)
+      : null;
+    const isAdminUser = approver_role === 'admin' || approverUser?.role === 'admin';
+
+    if (!isAdminUser && !demo_override && expectedApproverId && approver_id !== expectedApproverId) {
+      const expectedUser = queryOne<{ full_name: string }>(`SELECT full_name FROM users WHERE id = ?`, expectedApproverId);
+      const expectedName = expectedUser?.full_name || 'ผู้รับผิดชอบในขั้นนี้';
+      return NextResponse.json(
+        {
+          success: false,
+          error: `ไม่มีสิทธิ์ดำเนินการในขั้นที่ ${currentStep}/5 (ขั้นนี้ต้องรอ ${expectedName} เป็นผู้พิจารณาเท่านั้น)`,
+        },
+        { status: 403 }
+      );
+    }
+
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
     if (action === 'reject') {

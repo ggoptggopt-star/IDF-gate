@@ -9,6 +9,7 @@ export async function POST(req: NextRequest) {
     const {
       user_id,
       snapshots = {}, // { straight: base64, left: base64, right: base64, smile: base64 }
+      embedding_vector = null, // 128-D face descriptor array from @vladmandic/face-api
       liveness_score = 0.992,
     } = body;
 
@@ -58,11 +59,16 @@ export async function POST(req: NextRequest) {
     // Save or update face_embeddings record
     const existing = queryOne(`SELECT id FROM face_embeddings WHERE user_id = ?`, user_id);
     const newEmbedId = `emb-${Date.now()}`;
+    const embeddingJson =
+      Array.isArray(embedding_vector) && embedding_vector.length === 128
+        ? JSON.stringify(embedding_vector)
+        : null;
 
     if (existing) {
       execute(`
         UPDATE face_embeddings
-        SET sample_image_path = ?,
+        SET embedding_vector = COALESCE(?, embedding_vector),
+            sample_image_path = ?,
             snapshot_straight = ?,
             snapshot_left = ?,
             snapshot_right = ?,
@@ -70,15 +76,15 @@ export async function POST(req: NextRequest) {
             liveness_score = ?,
             created_at = ?
         WHERE user_id = ?
-      `, straightPath, straightPath, leftPath, rightPath, smilePath, liveness_score, nowStr, user_id);
+      `, embeddingJson, straightPath, straightPath, leftPath, rightPath, smilePath, liveness_score, nowStr, user_id);
     } else {
       execute(`
         INSERT INTO face_embeddings (
-          id, user_id, sample_image_path, snapshot_straight, snapshot_left, snapshot_right, snapshot_smile, liveness_score, is_active, created_at
+          id, user_id, embedding_vector, sample_image_path, snapshot_straight, snapshot_left, snapshot_right, snapshot_smile, liveness_score, is_active, created_at
         ) VALUES (
-          ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
+          ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?
         )
-      `, newEmbedId, user_id, straightPath, straightPath, leftPath, rightPath, smilePath, liveness_score, nowStr);
+      `, newEmbedId, user_id, embeddingJson, straightPath, straightPath, leftPath, rightPath, smilePath, liveness_score, nowStr);
     }
 
     const updatedUser = queryOne(`

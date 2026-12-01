@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { extractFaceDescriptorFromImageSrc } from '@/lib/faceRecognition';
 import {
   ScanFace,
   CheckCircle2,
@@ -293,16 +294,27 @@ export default function BankingFaceKycModal({
     }
   }, []);
 
-  // Submit all captured biometric snapshots
+  // Submit all captured biometric snapshots + 128-D face descriptor
   const handleFinalSubmit = useCallback(async () => {
     setSubmitting(true);
     try {
+      let embeddingVector: number[] | null = null;
+      const bestSnap = snapshotsRef.current.straight || snapshotsRef.current.smile || snapshotsRef.current.left || snapshotsRef.current.right;
+      if (bestSnap) {
+        try {
+          embeddingVector = await extractFaceDescriptorFromImageSrc(bestSnap);
+        } catch (embErr) {
+          console.warn('Could not extract 128-D face descriptor during enroll:', embErr);
+        }
+      }
+
       const res = await fetch('/api/face/enroll', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           user_id: targetUserId,
           snapshots: snapshotsRef.current,
+          embedding_vector: embeddingVector,
           liveness_score: 0.996,
         }),
       });

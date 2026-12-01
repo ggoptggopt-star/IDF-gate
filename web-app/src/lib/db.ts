@@ -109,6 +109,35 @@ export function getDb(): DatabaseSync {
     dbInstance.exec(`CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);`);
   } catch {}
 
+  // Safe migration: allow 'cancelled' in leave_requests.overall_status CHECK constraint
+  try {
+    const tbl = dbInstance.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='leave_requests'`).get() as { sql?: string } | undefined;
+    if (tbl?.sql && !tbl.sql.includes("'cancelled'")) {
+      const updatedSql = tbl.sql
+        .replace(/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?["`]?leave_requests["`]?/i, 'CREATE TABLE leave_requests_new')
+        .replace(
+          /CHECK\s*\(\s*overall_status\s+IN\s*\(([^)]+)\)\s*\)/i,
+          "CHECK(overall_status IN ('pending', 'approved', 'rejected', 'completed_exit', 'returned', 'expired', 'cancelled'))"
+        );
+      dbInstance.exec('PRAGMA foreign_keys = OFF;');
+      dbInstance.exec('BEGIN TRANSACTION;');
+      try {
+        dbInstance.exec(updatedSql);
+        dbInstance.exec('INSERT INTO leave_requests_new SELECT * FROM leave_requests;');
+        dbInstance.exec('DROP TABLE leave_requests;');
+        dbInstance.exec('ALTER TABLE leave_requests_new RENAME TO leave_requests;');
+        dbInstance.exec('CREATE INDEX IF NOT EXISTS idx_requests_student ON leave_requests(student_id);');
+        dbInstance.exec('CREATE INDEX IF NOT EXISTS idx_requests_status ON leave_requests(overall_status);');
+        dbInstance.exec('COMMIT;');
+      } catch (migErr) {
+        dbInstance.exec('ROLLBACK;');
+        console.error('Migration for cancelled status failed:', migErr);
+      } finally {
+        dbInstance.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
+  } catch {}
+
   return dbInstance;
 }
 

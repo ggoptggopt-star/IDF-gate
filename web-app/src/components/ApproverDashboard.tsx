@@ -66,15 +66,24 @@ export default function ApproverDashboard() {
   const userStep = getApproverStep(user?.role);
   const isAdmin = user?.role === 'admin';
 
-  // Filter requests
-  const pendingRequests = requests.filter((r) => {
-    if (['rejected', 'completed_exit', 'returned'].includes(r.overall_status)) return false;
-    if (isAdmin) return r.overall_status === 'pending';
-    if (userStep > 0) {
-      return r.current_step === userStep && r.overall_status === 'pending';
+  // Strict person-level ownership check for current step
+  const isAssignedToCurrentStep = (r: LeaveRequest): boolean => {
+    if (r.overall_status !== 'pending') return false;
+    if (isAdmin) return true;
+    const uid = user?.id;
+    if (!uid) return false;
+    switch (r.current_step) {
+      case 1: return r.step1_teacher_id === uid;
+      case 2: return r.step2_advisor_id === uid;
+      case 3: return r.step3_dept_head_id === uid;
+      case 4: return r.step4_discipline_id === uid;
+      case 5: return r.step5_deputy_id === uid;
+      default: return false;
     }
-    return r.overall_status === 'pending';
-  });
+  };
+
+  // Filter requests
+  const pendingRequests = requests.filter((r) => isAssignedToCurrentStep(r));
 
   const approvedRequests = requests.filter((r) =>
     ['approved', 'completed_exit', 'returned'].includes(r.overall_status)
@@ -236,7 +245,7 @@ export default function ApproverDashboard() {
           </div>
         ) : (
           displayedRequests.map((r) => {
-            const isMyTurn = userStep === 0 || r.current_step === userStep;
+            const isMyTurn = isAssignedToCurrentStep(r);
             const isApproved = r.overall_status === 'approved';
             const isRejected = r.overall_status === 'rejected';
 

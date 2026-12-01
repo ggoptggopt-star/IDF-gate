@@ -59,7 +59,7 @@ export interface CourseSchedule {
 }
 
 export type LeaveCategory = 'medical' | 'personal' | 'department' | 'parent_pickup';
-export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'completed_exit' | 'returned' | 'expired';
+export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'completed_exit' | 'returned' | 'expired' | 'cancelled';
 
 export interface LeaveRequest {
   id: string;

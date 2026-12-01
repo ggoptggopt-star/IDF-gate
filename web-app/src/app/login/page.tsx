@@ -20,12 +20,12 @@ export default function LoginPage() {
   // Auto redirect if already logged in on this device
   useEffect(() => {
     if (!isLoading && user) {
-      if (user.role === 'student') {
-        router.replace('/chat');
-      } else if (user.role === 'guard') {
+      if (user.role === 'admin' || user.role === 'guard') {
         router.replace('/gate');
+      } else if (user.role === 'student') {
+        router.replace('/chat');
       } else {
-        router.replace('/approver');
+        router.replace('/chat');
       }
     }
   }, [user, isLoading, router]);
@@ -52,7 +52,11 @@ export default function LoginPage() {
     setLoading(false);
 
     if (ok) {
-      router.push('/chat');
+      if (username.trim() === 'admin_sys' || username.trim() === 'guard_gate1') {
+        router.push('/gate');
+      } else {
+        router.push('/chat');
+      }
     } else {
       setError('รหัสนักศึกษา/บุคลากร หรือรหัสผ่านไม่ถูกต้อง');
     }
@@ -250,7 +254,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => { setUsername('6731901001'); setPassword('123456'); }}
-                  className="p-2 text-left bg-blue-50/70 hover:bg-blue-100/70 border border-blue-200/60 rounded-xl transition-all"
+                  className="p-2 text-left bg-blue-50/70 hover:bg-blue-100/70 border border-blue-200/60 rounded-xl transition-all cursor-pointer"
                 >
                   <p className="text-[11px] font-bold text-blue-800">🎓 นศ. อัครชา (ปวส.2)</p>
                   <p className="text-[10px] text-blue-600">รหัส: 6731901001</p>
@@ -258,26 +262,55 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => { setUsername('teacher_atthamed'); setPassword('123456'); }}
-                  className="p-2 text-left bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-200/60 rounded-xl transition-all"
+                  className="p-2 text-left bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-200/60 rounded-xl transition-all cursor-pointer"
                 >
                   <p className="text-[11px] font-bold text-emerald-800">👨‍🏫 ครูอรรถเมธ (ขั้น 1)</p>
-                  <p className="text-[10px] text-emerald-600">ครูผู้สอน / ครูที่ปรึกษา</p>
+                  <p className="text-[10px] text-emerald-600">ครูผู้สอนประจำวิชา</p>
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setUsername('head_pattana'); setPassword('123456'); }}
-                  className="p-2 text-left bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200/60 rounded-xl transition-all"
+                  onClick={() => { setUsername('teacher_thanaphisit'); setPassword('123456'); }}
+                  className="p-2 text-left bg-teal-50/70 hover:bg-teal-100/70 border border-teal-200/60 rounded-xl transition-all cursor-pointer"
+                >
+                  <p className="text-[11px] font-bold text-teal-800">🧑‍🏫 ครูธนพิสิษฐ์ (ขั้น 2)</p>
+                  <p className="text-[10px] text-teal-600">ครูที่ปรึกษา</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setUsername('teacher_pattana'); setPassword('123456'); }}
+                  className="p-2 text-left bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200/60 rounded-xl transition-all cursor-pointer"
                 >
                   <p className="text-[11px] font-bold text-amber-800">👔 หน.แผนก พัฒนา (ขั้น 3)</p>
                   <p className="text-[10px] text-amber-600">หัวหน้าแผนก ทธด.</p>
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setUsername('deputy_chaiyot'); setPassword('123456'); }}
-                  className="p-2 text-left bg-purple-50/70 hover:bg-purple-100/70 border border-purple-200/60 rounded-xl transition-all"
+                  onClick={() => { setUsername('discipline_01'); setPassword('123456'); }}
+                  className="p-2 text-left bg-rose-50/70 hover:bg-rose-100/70 border border-rose-200/60 rounded-xl transition-all cursor-pointer"
+                >
+                  <p className="text-[11px] font-bold text-rose-800">🛡️ งานปกครอง (ขั้น 4)</p>
+                  <p className="text-[10px] text-rose-600">รหัส: discipline_01</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setUsername('deputy_dir_01'); setPassword('123456'); }}
+                  className="p-2 text-left bg-purple-50/70 hover:bg-purple-100/70 border border-purple-200/60 rounded-xl transition-all cursor-pointer"
                 >
                   <p className="text-[11px] font-bold text-purple-800">🎖️ รอง ผอ. ชัยยศ (ขั้น 5)</p>
                   <p className="text-[10px] text-purple-600">ผู้อนุมัติปลดล็อกไม้กั้น</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setUsername('admin_sys'); setPassword('123456'); }}
+                  className="col-span-2 p-2.5 text-left bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl transition-all cursor-pointer flex items-center justify-between"
+                >
+                  <div>
+                    <p className="text-[11px] font-bold text-white">⚙️ ผู้ดูแลระบบ (Admin)</p>
+                    <p className="text-[10px] text-slate-300">หน้าสแกนใบหน้า & ควบคุมไม้กั้นประตู 1 (รหัส: admin_sys)</p>
+                  </div>
+                  <span className="px-2 py-0.5 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 rounded-full text-[10px] font-bold shrink-0">
+                    Admin Gate
+                  </span>
                 </button>
               </div>
             </div>

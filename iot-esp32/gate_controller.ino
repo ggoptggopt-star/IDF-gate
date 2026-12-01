@@ -6,9 +6,16 @@
   คณะผู้จัดทำ: 1. นายอัครชา เปมะวิภาต  2. นายนัฐพล โหยหวล
   ครูที่ปรึกษา: ครูอรรถเมธ ตะโกนา, ครูธนพิสิษฐ์ ทาพา
  ======================================================================================
-  เฟิร์มแวร์ควบคุมชุดไม้กั้นจำลอง (ESP32 Barrier Gate Controller)
+  เฟิร์มแวร์ควบคุมชุดไม้กั้นจำลอง (ESP32 Barrier Gate Controller v2.0)
   บอร์ดไมโครคอนโทรลเลอร์: ESP32 DevKit V1 (30 ขา, ชิป CP2102)
-  
+
+  รองรับระบบล่าสุด:
+    - เชื่อมต่อ Wi-Fi ปกติ (STA) และสลับเป็น Standalone AP (OICEC_GATE_AP / 192.168.4.1) อัตโนมัติหากไม่มี Wi-Fi
+    - รับคำสั่ง POST /gate/open?student_code=...&code=...&direction=exit|return
+    - รับคำสั่ง POST /gate/deny?reason=... (บัซเซอร์เตือน 3 ครั้ง + ไฟแดงกะพริบ + LCD ACCESS DENIED)
+    - รับคำสั่ง POST /gate/close และ GET /gate/status (คืนค่าระยะ HC-SR04 จริง)
+    - แสดงผลบนจอ LCD 16x2 เป็นภาษาอังกฤษ/ตัวเลข 100% ป้องกันตัวอักษรภาษาไทยเพี้ยน
+
   [ผังการต่อขาพินบนบอร์ด ESP32 DevKit V1 - ครบทั้ง 7 ชิ้น]:
     1. เซอร์โวมอเตอร์ TowerPro SG90   -> สายส้ม (PWM) ต่อขา GPIO 13 (VCC 5V, GND)
     2. เซนเซอร์อัลตราโซนิก HC-SR04     -> Trig ต่อขา GPIO 5, Echo ต่อขา GPIO 18 (VCC 5V, GND)
@@ -16,7 +23,7 @@
     4. ลำโพง Piezo Buzzer            -> ขาบวก (+) ต่อขา GPIO 19, ขาลบ (-) ต่อ GND
     5. ไฟ LED สถานะสีเขียว (Green)   -> ขาบวก (+) ต่อขา GPIO 25 (ผ่าน R 220 Ohm ลง GND)
     6. ไฟ LED สถานะสีแดง (Red)        -> ขาบวก (+) ต่อขา GPIO 26 (ผ่าน R 220 Ohm ลง GND)
-    7. กล้องเว็บแคม USB Full HD      -> ต่อเข้าคอมพิวเตอร์ประมวลผล AI ส่งคำสั่งผ่าน Wi-Fi HTTP
+    7. กล้องเว็บแคม USB Full HD      -> ต่อเข้าคอมพิวเตอร์ประมวลผล AI (128-D Face Recognition)
  ======================================================================================
 */
 
@@ -29,6 +36,10 @@
 // --- ตั้งค่าเครือข่าย Wi-Fi ภายในสถานศึกษา / จุดสาธิต ---
 const char* ssid     = "OICEC_GATE_DEMO";       // เปลี่ยนเป็นชื่อ Wi-Fi ที่ใช้งาน
 const char* password = "password1234";          // รหัสผ่าน Wi-Fi
+
+// --- ตั้งค่า AP สำรอง (ทำงานอัตโนมัติหากเชื่อม Wi-Fi ด้านบนไม่ได้) ---
+const char* apSsid     = "OICEC_GATE_AP";
+const char* apPassword = "12345678";
 
 // --- กำหนดขาพินอุปกรณ์ (Pin Assignment) ---
 #define PIN_SERVO         13   // SG90 Servo PWM
@@ -43,10 +54,34 @@ Servo gateServo;
 LiquidCrystal_I2C lcd(0x27, 16, 2); // จอ LCD 16x2 Address I2C มาตรฐาน 0x27
 WebServer server(80);
 
-int currentAngle = 0;              // 0 องศา = ปิด, 90 องศา = เปิด
+int currentAngle = 0;               // 0 องศา = ปิด, 90 องศา = เปิด
 bool isGateOpen = false;
+bool isApMode = false;
 unsigned long openTimestamp = 0;
+unsigned long denyResetTimestamp = 0;
+bool isShowingDeny = false;
 const unsigned long AUTO_CLOSE_DELAY_MS = 4000; // ปิดอัตโนมัติหลังเปิด 4 วินาที
+
+// ช่วยตัดและจัดข้อความให้พอดีจอ LCD 16 ตัวอักษร (ASCII เท่านั้น)
+String toLcdLine(String input) {
+  String out = "";
+  for (unsigned int i = 0; i < input.length() && out.length() < 16; i++) {
+    char c = input.charAt(i);
+    if (c >= 32 && c <= 126) {
+      out += c;
+    }
+  }
+  while (out.length() < 16) out += " ";
+  return out;
+}
+
+void showLcdReady() {
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(toLcdLine("SMART GATE PASS"));
+  lcd.setCursor(0, 1);
+  lcd.print(toLcdLine("GATE 1: READY"));
+}
 
 // ฟังก์ชันวัดระยะทางด้วยเซนเซอร์ HC-SR04 (หน่วย: เซนติเมตร)
 long readUltrasonicDistanceCm() {
@@ -55,7 +90,7 @@ long readUltrasonicDistanceCm() {
   digitalWrite(PIN_TRIG, HIGH);
   delayMicroseconds(10);
   digitalWrite(PIN_TRIG, LOW);
-  
+
   long duration = pulseIn(PIN_ECHO, HIGH, 30000); // Timeout 30ms
   if (duration == 0) return 999; // หากไม่พบการสะท้อนกลับ
   return duration * 0.034 / 2;
@@ -71,38 +106,60 @@ void beep(int count, int delayMs) {
   }
 }
 
-// ฟังก์ชันสั่งเปิดไม้กั้น (ยกขึ้น 90 องศา)
-void openGate(String studentName, String requestCode) {
-  if (isGateOpen) return;
-
-  Serial.println("[GATE] Command Received: OPEN GATE");
-  isGateOpen = true;
+// ฟังก์ชันสั่งเปิดไม้กั้น (ยกขึ้น 90 องศา) รองรับทิศทาง EXIT / RETURN อัตโนมัติ
+void openGate(String studentCode, String requestCode, String direction) {
+  isShowingDeny = false;
   openTimestamp = millis();
 
-  // 1. ควบคุมไฟสถานะ: แดงดับ, เขียวติด
-  digitalWrite(PIN_LED_RED, LOW);
-  digitalWrite(PIN_LED_GREEN, HIGH);
+  if (!isGateOpen) {
+    Serial.println("[GATE] Command Received: OPEN GATE (" + direction + ")");
+    isGateOpen = true;
 
-  // 2. ส่งเสียงบี๊บ 1 ครั้ง
-  beep(1, 100);
+    // 1. ควบคุมไฟสถานะ: แดงดับ, เขียวติด
+    digitalWrite(PIN_LED_RED, LOW);
+    digitalWrite(PIN_LED_GREEN, HIGH);
 
-  // 3. ขับเซอร์โวมอเตอร์ยกแขนกั้นขึ้น 90 องศา
-  gateServo.write(90);
-  currentAngle = 90;
+    // 2. ส่งเสียงบี๊บ 1 ครั้ง
+    beep(1, 100);
 
-  // 4. แสดงผลบนจอ LCD 16x2
+    // 3. ขับเซอร์โวมอเตอร์ยกแขนกั้นขึ้น 90 องศา
+    gateServo.write(90);
+    currentAngle = 90;
+  }
+
+  // 4. แสดงผลบนจอ LCD 16x2 (ภาษาอังกฤษ/ตัวเลข ป้องกันภาษาไทยเพี้ยน)
+  String dirTag = (direction == "return") ? "RET : " : "EXIT: ";
+  String line1 = dirTag + (studentCode.length() > 0 ? studentCode : "PASS OK");
+  String line2 = (requestCode.length() > 0 ? requestCode : "#GP-2569") + " OK";
+
   lcd.clear();
   lcd.setCursor(0, 0);
-  if (studentName.length() > 0) {
-    lcd.print("PASS: " + studentName.substring(0, 10));
-  } else {
-    lcd.print("PASS: GATE OPEN");
-  }
+  lcd.print(toLcdLine(line1));
   lcd.setCursor(0, 1);
-  if (requestCode.length() > 0) {
-    lcd.print(requestCode + " 90 DEG");
-  } else {
-    lcd.print("#GP-2569 ACTIVE");
+  lcd.print(toLcdLine(line2));
+}
+
+// ฟังก์ชันแจ้งเตือนเมื่อสแกนไม่ผ่าน / ไม่มีคำร้องอนุมัติ
+void denyGate(String reason) {
+  Serial.println("[GATE] ACCESS DENIED: " + reason);
+  isShowingDeny = true;
+  denyResetTimestamp = millis() + 3000;
+
+  // แสดงข้อความบน LCD
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(toLcdLine("ACCESS DENIED"));
+  lcd.setCursor(0, 1);
+  lcd.print(toLcdLine(reason.length() > 0 ? reason : "NO ACTIVE PASS"));
+
+  // กะพริบไฟแดง + บัซเซอร์เตือน 3 ครั้ง
+  for (int i = 0; i < 3; i++) {
+    digitalWrite(PIN_LED_RED, LOW);
+    digitalWrite(PIN_BUZZER, HIGH);
+    delay(90);
+    digitalWrite(PIN_LED_RED, HIGH);
+    digitalWrite(PIN_BUZZER, LOW);
+    if (i < 2) delay(90);
   }
 }
 
@@ -118,6 +175,7 @@ void closeGate() {
 
   Serial.println("[GATE] Closing gate...");
   isGateOpen = false;
+  isShowingDeny = false;
 
   // 1. ขับเซอร์โวมอเตอร์พับแขนกั้นลง 0 องศา
   gateServo.write(0);
@@ -128,58 +186,75 @@ void closeGate() {
   digitalWrite(PIN_LED_RED, HIGH);
 
   // 3. แสดงผลบนจอ LCD สถานะพร้อม
-  lcd.clear();
-  lcd.setCursor(0, 0);
-  lcd.print("SMART GATE PASS");
-  lcd.setCursor(0, 1);
-  lcd.print("GATE 1: READY");
+  showLcdReady();
+}
+
+void sendCorsHeaders() {
+  server.sendHeader("Access-Control-Allow-Origin", "*");
+  server.sendHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
+  server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
+}
+
+void handleOptions() {
+  sendCorsHeaders();
+  server.send(204);
 }
 
 // --- HTTP API Handlers ---
 void handleRoot() {
+  String ipStr = isApMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
   String html = "<html><head><meta charset='utf-8'><title>Smart Gate Pass AI - ESP32</title></head>";
   html += "<body style='font-family:sans-serif; text-align:center; padding:20px;'>";
   html += "<h2>วิทยาลัยการอาชีพองครักษ์ (OICEC)</h2>";
-  html += "<h3>ESP32 Barrier Gate Controller</h3>";
+  html += "<h3>ESP32 Barrier Gate Controller v2.0</h3>";
+  html += "<p>โหมดเครือข่าย: <b>" + String(isApMode ? "AP Mode (OICEC_GATE_AP)" : "Wi-Fi STA") + " (" + ipStr + ")</b></p>";
   html += "<p>สถานะไม้กั้น: <b>" + String(isGateOpen ? "OPEN (90°)" : "CLOSED (0°)") + "</b></p>";
   html += "<p>ระยะอัลตราโซนิก: <b>" + String(readUltrasonicDistanceCm()) + " cm</b></p>";
-  html += "<p><button onclick=\"fetch('/gate/open',{method:'POST'}).then(()=>location.reload())\" style='padding:10px 20px; font-size:16px;'>ทดสอบเปิดไม้กั้น</button></p>";
+  html += "<p><button onclick=\"fetch('/gate/open?student_code=TEST&code=DEMO&direction=exit',{method:'POST'}).then(()=>location.reload())\" style='padding:10px 20px; font-size:16px;'>ทดสอบเปิดไม้กั้น</button> ";
+  html += "<button onclick=\"fetch('/gate/deny?reason=TEST+DENY',{method:'POST'})\" style='padding:10px 20px; font-size:16px;'>ทดสอบแจ้งเตือนไม่ผ่าน</button></p>";
   html += "</body></html>";
   server.send(200, "text/html", html);
 }
 
 void handleGateOpenApi() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
-  server.sendHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
-  server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
-
-  String name = server.hasArg("name") ? server.arg("name") : "STUDENT";
+  sendCorsHeaders();
+  String studentCode = server.hasArg("student_code") ? server.arg("student_code") : (server.hasArg("name") ? server.arg("name") : "PASS");
   String code = server.hasArg("code") ? server.arg("code") : "#GP-2569";
+  String direction = server.hasArg("direction") ? server.arg("direction") : "exit";
 
-  openGate(name, code);
-  server.send(200, "application/json", "{\"success\":true,\"state\":\"open\",\"angle\":90}");
+  openGate(studentCode, code, direction);
+  server.send(200, "application/json", "{\"success\":true,\"state\":\"open\",\"angle\":90,\"direction\":\"" + direction + "\"}");
+}
+
+void handleGateDenyApi() {
+  sendCorsHeaders();
+  String reason = server.hasArg("reason") ? server.arg("reason") : "NO ACTIVE PASS";
+  denyGate(reason);
+  server.send(200, "application/json", "{\"success\":true,\"state\":\"denied\"}");
 }
 
 void handleGateCloseApi() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
+  sendCorsHeaders();
   closeGate();
   server.send(200, "application/json", "{\"success\":true,\"state\":\"closed\",\"angle\":0}");
 }
 
 void handleGateStatusApi() {
-  server.sendHeader("Access-Control-Allow-Origin", "*");
+  sendCorsHeaders();
   long dist = readUltrasonicDistanceCm();
-  String json = "{\"is_open\":" + String(isGateOpen ? "true" : "false") +
+  String ipStr = isApMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
+  String json = "{\"success\":true,\"is_open\":" + String(isGateOpen ? "true" : "false") +
                 ",\"angle\":" + String(currentAngle) +
                 ",\"distance_cm\":" + String(dist) +
-                ",\"ip\":\"" + WiFi.localIP().toString() + "\"}";
+                ",\"mode\":\"" + String(isApMode ? "AP" : "STA") + "\"" +
+                ",\"ip\":\"" + ipStr + "\"}";
   server.send(200, "application/json", json);
 }
 
 // --- ฟังก์ชัน Setup ---
 void setup() {
   Serial.begin(115200);
-  Serial.println("\n--- Smart Gate Pass AI - OICEC ESP32 Starting ---");
+  Serial.println("\n--- Smart Gate Pass AI - OICEC ESP32 v2.0 Starting ---");
 
   // กำหนดโหมดขาพิน
   pinMode(PIN_TRIG, OUTPUT);
@@ -194,20 +269,20 @@ void setup() {
   digitalWrite(PIN_BUZZER, LOW);
 
   // ตั้งค่าเซอร์โวมอเตอร์ SG90
-  gateServo.setPeriodHertz(50); // มาตรฐาน Servo 50Hz
+  gateServo.setPeriodHertz(50);          // มาตรฐาน Servo 50Hz
   gateServo.attach(PIN_SERVO, 500, 2400); // 500us - 2400us pulse
-  gateServo.write(0); // ปิดไม้กั้นแนวนอน
+  gateServo.write(0);                     // ปิดไม้กั้นแนวนอน
 
   // ตั้งค่าจอ LCD 16x2 I2C
   Wire.begin(21, 22); // SDA = GPIO 21, SCL = GPIO 22
   lcd.init();
   lcd.backlight();
   lcd.setCursor(0, 0);
-  lcd.print("SMART GATE PASS");
+  lcd.print(toLcdLine("SMART GATE PASS"));
   lcd.setCursor(0, 1);
-  lcd.print("CONNECTING WIFI");
+  lcd.print(toLcdLine("CONNECTING WIFI"));
 
-  // เชื่อมต่อ Wi-Fi
+  // เชื่อมต่อ Wi-Fi ปกติ (STA)
   WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, password);
   int retry = 0;
@@ -218,28 +293,39 @@ void setup() {
   }
 
   if (WiFi.status() == WL_CONNECTED) {
+    isApMode = false;
     Serial.println("\n[WIFI] Connected! IP Address: " + WiFi.localIP().toString());
     lcd.clear();
     lcd.setCursor(0, 0);
-    lcd.print("IP: " + WiFi.localIP().toString().substring(0, 12));
+    lcd.print(toLcdLine("IP:" + WiFi.localIP().toString()));
     lcd.setCursor(0, 1);
-    lcd.print("GATE 1: READY");
+    lcd.print(toLcdLine("GATE 1: READY"));
     beep(2, 80); // เสียงพร้อมทำงาน
   } else {
+    // สลับเป็น Standalone AP Mode อัตโนมัติกรณีไม่มี Wi-Fi
+    isApMode = true;
     Serial.println("\n[WIFI] Connect Failed. Running in Standalone AP mode.");
-    WiFi.softAP("OICEC_GATE_AP", "12345678");
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(apSsid, apPassword);
+    Serial.println("[AP] SSID: " + String(apSsid) + " | IP: " + WiFi.softAPIP().toString());
     lcd.clear();
     lcd.setCursor(0, 0);
-    lcd.print("AP: OICEC_GATE");
+    lcd.print(toLcdLine("AP:OICEC_GATE_AP"));
     lcd.setCursor(0, 1);
-    lcd.print("IP: 192.168.4.1");
+    lcd.print(toLcdLine("IP:192.168.4.1"));
+    beep(3, 60);
   }
 
-  // กำหนด Web Server Endpoints
+  // กำหนด Web Server Endpoints + CORS Preflight
   server.on("/", HTTP_GET, handleRoot);
   server.on("/gate/open", HTTP_POST, handleGateOpenApi);
+  server.on("/gate/open", HTTP_OPTIONS, handleOptions);
+  server.on("/gate/deny", HTTP_POST, handleGateDenyApi);
+  server.on("/gate/deny", HTTP_OPTIONS, handleOptions);
   server.on("/gate/close", HTTP_POST, handleGateCloseApi);
+  server.on("/gate/close", HTTP_OPTIONS, handleOptions);
   server.on("/gate/status", HTTP_GET, handleGateStatusApi);
+  server.on("/gate/status", HTTP_OPTIONS, handleOptions);
   server.begin();
   Serial.println("[SERVER] HTTP REST Server started on port 80");
 }
@@ -251,6 +337,12 @@ void loop() {
   // ตรวจสอบระบบนับถอยหลังปิดไม้กั้นอัตโนมัติ (Auto-close timer)
   if (isGateOpen && (millis() - openTimestamp >= AUTO_CLOSE_DELAY_MS)) {
     closeGate();
+  }
+
+  // คืนค่าจอ LCD หลังแสดง ACCESS DENIED ครบ 3 วินาที
+  if (isShowingDeny && !isGateOpen && (millis() >= denyResetTimestamp)) {
+    isShowingDeny = false;
+    showLcdReady();
   }
 
   delay(10);

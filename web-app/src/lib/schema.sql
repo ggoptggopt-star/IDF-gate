@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS leave_requests (
     allowed_start_time TEXT NOT NULL,
     allowed_end_time TEXT NOT NULL,
     current_step INTEGER NOT NULL DEFAULT 1 CHECK(current_step BETWEEN 1 AND 6),
-    overall_status TEXT NOT NULL DEFAULT 'pending' CHECK(overall_status IN ('pending', 'approved', 'rejected', 'completed_exit', 'returned', 'expired')),
+    overall_status TEXT NOT NULL DEFAULT 'pending' CHECK(overall_status IN ('pending', 'approved', 'rejected', 'completed_exit', 'returned', 'expired', 'cancelled')),
     
     -- GPS Destination Check-in & Rider Trip Tracking
     checkin_lat REAL,

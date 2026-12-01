@@ -366,6 +366,8 @@ export async function POST(req: NextRequest) {
         ? 'อนุมัติครบทั้ง 5 ขั้นตอนแล้ว ✓ (พร้อมสแกนใบหน้าเปิดไม้กั้นประตู 1 ได้อัตโนมัติ)'
         : activeReq.overall_status === 'rejected'
         ? 'คำร้องไม่อนุมัติ (ถูกปฏิเสธ)'
+        : activeReq.overall_status === 'cancelled'
+        ? 'ยกเลิกคำร้องแล้ว (โดยนักศึกษา)'
         : activeReq.overall_status === 'completed_exit'
         ? 'สแกนใบหน้าออกประตู 1 แล้ว ขณะนี้อยู่ระหว่างเดินทางนอกสถานศึกษา'
         : activeReq.overall_status === 'returned'
@@ -734,6 +736,8 @@ Slots ที่บันทึกไว้ก่อนหน้า: ${JSON.strin
             ? 'อนุมัติครบทั้ง 5 ขั้นตอนแล้ว ✓ สามารถเดินไปสแกนใบหน้าที่กล้อง AI ประตู 1 เพื่อเปิดไม้กั้นได้เลยครับ'
             : activeReq.overall_status === 'rejected'
             ? 'คำร้องไม่ได้รับการอนุมัติครับ'
+            : activeReq.overall_status === 'cancelled'
+            ? 'คำร้องนี้ถูกยกเลิกโดยนักศึกษาเรียบร้อยแล้วครับ'
             : activeReq.overall_status === 'completed_exit'
             ? 'สแกนใบหน้าออกประตู 1 เรียบร้อยแล้ว ขณะนี้อยู่ระหว่างเดินทางนอกสถานศึกษาครับ'
             : activeReq.overall_status === 'returned'
@@ -1103,6 +1107,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
 • ผู้ขออนุญาต: ${student?.full_name || 'นายอัครชา เปมะวิภาต'} (ชั้น ${createdRequest?.group_code || 'ปวส.2/1'})
 • วัตถุประสงค์/เหตุผล: ${finalSlots.reason || 'ธุระส่วนตัวจำเป็น'}
 • จุดหมายปลายทาง: ${finalSlots.destination_name}
+• วันที่ขอออก: ${finalSlots.leave_date_text || actualLeaveDate}
 • กำหนดเวลา: ออก ${finalSlots.allowed_start_time} น. • ${returnDesc}
 • คาบเรียนที่ขอออก: '${matchedCourse?.course_name || 'วิชาเรียนปกติ'}'
 • หลักฐานประกอบ: ${finalSlots.attachment_path ? 'แนบภาพหลักฐานเรียบร้อย ✓' : 'ไม่มีหลักฐานแนบ'}
