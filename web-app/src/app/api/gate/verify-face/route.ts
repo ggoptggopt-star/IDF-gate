@@ -70,9 +70,23 @@ export async function POST(req: NextRequest) {
     if (resolvedDirection === 'exit') {
       // Exit scan requirements:
       if (request && request.overall_status === 'approved' && request.synced_to_gate === 1) {
-        // Enforce scan time rule: Can only scan when current time reaches allowed_start_time
-        if (request.allowed_start_time) {
-          const now = new Date();
+        // 1. Enforce leave_date matches today (Asia/Bangkok)
+        const now = new Date();
+        const todayBkk = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Bangkok',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(now);
+
+        if (request.leave_date && request.leave_date !== todayBkk) {
+          isAuthorized = false;
+          reasonText =
+            request.leave_date > todayBkk
+              ? `คำร้องนี้สำหรับวันที่ ${request.leave_date} (ยังไม่ถึงวันที่ขออนุญาต)`
+              : `คำร้องนี้หมดอายุแล้ว (สำหรับวันที่ ${request.leave_date})`;
+        } else if (request.allowed_start_time) {
+          // 2. Enforce scan time rule: Can only scan when current time reaches allowed_start_time
           const bkkHours = (now.getUTCHours() + 7) % 24;
           const bkkMinutes = now.getUTCMinutes();
           const currentTotalMinutes = bkkHours * 60 + bkkMinutes;

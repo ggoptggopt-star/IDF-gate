@@ -17,6 +17,13 @@ import {
   Lock,
 } from 'lucide-react';
 import BankingFaceKycModal from '@/components/BankingFaceKycModal';
+import {
+  loadFaceModels,
+  detectSingleFaceFromVideo,
+  extractFaceDescriptorFromImageSrc,
+  findBestFaceMatch,
+  EnrolledFaceRecord,
+} from '@/lib/faceRecognition';
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -33,8 +40,12 @@ export default function ProfilePage() {
 
   // Modals
   const [showTestScanModal, setShowTestScanModal] = useState(false);
-  const [testScanState, setTestScanState] = useState<'idle' | 'scanning' | 'success'>('idle');
-  const [similarityScore, setSimilarityScore] = useState(94.8);
+  const [testScanState, setTestScanState] = useState<'idle' | 'scanning' | 'success' | 'failed'>('idle');
+  const [testScanMsg, setTestScanMsg] = useState('');
+  const [similarityScore, setSimilarityScore] = useState(0);
+  const testScanVideoRef = useRef<HTMLVideoElement | null>(null);
+  const testScanStreamRef = useRef<MediaStream | null>(null);
+  const testScanActiveRef = useRef<boolean>(false);
 
   const [showReEnrollModal, setShowReEnrollModal] = useState(false);
   const [showPdpaModal, setShowPdpaModal] = useState(false);
@@ -52,13 +63,116 @@ export default function ProfilePage() {
     return name.slice(0, 2);
   };
 
-  const handleTestScan = () => {
+  const stopTestScanCamera = () => {
+    testScanActiveRef.current = false;
+    if (testScanStreamRef.current) {
+      testScanStreamRef.current.getTracks().forEach((t) => t.stop());
+      testScanStreamRef.current = null;
+    }
+  };
+
+  const closeTestScanModal = () => {
+    stopTestScanCamera();
+    setShowTestScanModal(false);
+  };
+
+  const handleTestScan = async () => {
     setShowTestScanModal(true);
     setTestScanState('scanning');
-    setTimeout(() => {
-      setSimilarityScore(96.2);
-      setTestScanState('success');
-    }, 1800);
+    setTestScanMsg('กำลังเปิดกล้องและโหลดโมเดล AI...');
+    setSimilarityScore(0);
+    testScanActiveRef.current = true;
+
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+
+      if (!testScanActiveRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      testScanStreamRef.current = stream;
+      if (testScanVideoRef.current) {
+        testScanVideoRef.current.srcObject = stream;
+        await testScanVideoRef.current.play().catch(() => {});
+      }
+
+      await loadFaceModels();
+      const embRes = await fetch('/api/face/embeddings');
+      const embData = await embRes.json();
+      const allList: EnrolledFaceRecord[] = embData.success && Array.isArray(embData.embeddings) ? embData.embeddings : [];
+      const myRecord = allList.find((e) => e.user_id === user?.id);
+
+      if (!myRecord) {
+        stopTestScanCamera();
+        setTestScanState('failed');
+        setTestScanMsg('บัญชีนี้ยังไม่ได้ลงทะเบียนใบหน้า กรุณากด "ลงทะเบียนใบหน้าใหม่" ก่อนครับ');
+        return;
+      }
+
+      let myVec = myRecord.embedding_vector;
+      if ((!myVec || myVec.length !== 128) && myRecord.snapshot_straight) {
+        try {
+          myVec = await extractFaceDescriptorFromImageSrc(myRecord.snapshot_straight);
+          if (myVec && myVec.length === 128) {
+            fetch('/api/face/embeddings', {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ user_id: myRecord.user_id, embedding_vector: myVec }),
+            }).catch(() => {});
+          }
+        } catch {}
+      }
+
+      if (!myVec || myVec.length !== 128) {
+        stopTestScanCamera();
+        setTestScanState('failed');
+        setTestScanMsg('ไม่พบข้อมูลใบหน้า 128-D กรุณาลงทะเบียนใบหน้าใหม่อีกครั้งครับ');
+        return;
+      }
+
+      setTestScanMsg('กรุณามองตรงไปที่กล้อง กำลังเทียบกับใบหน้าที่ลงทะเบียน...');
+      const myEnrolled: EnrolledFaceRecord[] = [{ ...myRecord, embedding_vector: myVec }];
+
+      for (let attempt = 0; attempt < 12 && testScanActiveRef.current; attempt++) {
+        await new Promise((r) => setTimeout(r, 500));
+        if (!testScanActiveRef.current || !testScanVideoRef.current) break;
+        const det = await detectSingleFaceFromVideo(testScanVideoRef.current);
+        if (!det) continue;
+
+        const match = findBestFaceMatch(det.descriptor, myEnrolled, 0.55);
+        const pct = Math.round(match.similarityScore * 1000) / 10;
+        setSimilarityScore(pct);
+        stopTestScanCamera();
+        if (match.matched) {
+          setTestScanState('success');
+          setTestScanMsg('ใบหน้าตรงกับข้อมูลที่ลงทะเบียนไว้ พร้อมใช้งานที่ประตู 1 ครับ');
+        } else {
+          setTestScanState('failed');
+          setTestScanMsg(`ใบหน้าไม่ตรงกับบัญชีนี้ (ความคล้าย ${pct}%) กรุณาลองใหม่ในที่แสงสว่างเพียงพอ`);
+        }
+        return;
+      }
+
+      if (testScanActiveRef.current) {
+        stopTestScanCamera();
+        setTestScanState('failed');
+        setTestScanMsg('ไม่พบใบหน้าหน้ากล้อง กรุณามองตรงและลองใหม่อีกครั้งครับ');
+      }
+    } catch (err) {
+      console.error('Profile test scan error:', err);
+      stopTestScanCamera();
+      setTestScanState('failed');
+      setTestScanMsg('ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบสิทธิ์การใช้กล้องครับ');
+    }
   };
 
   const startReEnrollCamera = () => {
@@ -299,29 +413,66 @@ export default function ProfilePage() {
       </div>
       </div>
 
-      {/* Test Scan Modal */}
+      {/* Real 128-D Test Scan Modal */}
       {showTestScanModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-xl">
-            <div className="w-20 h-20 rounded-full bg-blue-50 border-4 border-blue-500 mx-auto mb-3 flex items-center justify-center">
-              {testScanState === 'scanning' ? (
-                <ScanFace className="w-10 h-10 text-blue-600 animate-pulse" />
-              ) : (
-                <CheckCircle2 className="w-10 h-10 text-emerald-600" />
-              )}
-            </div>
-            <h3 className="font-bold text-slate-800 text-sm">
-              {testScanState === 'scanning' ? 'กำลังทดสอบสแกนใบหน้า...' : 'ผลการตรวจสอบใบหน้า AI'}
-            </h3>
-            {testScanState === 'success' && (
-              <div className="my-3 p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs text-emerald-800">
-                <p className="font-bold">ค่าความเหมือน (Similarity Score): {similarityScore}%</p>
-                <p className="text-[11px] text-emerald-600 mt-0.5">ผ่านเกณฑ์ขั้นต่ำ 85.0% พร้อมใช้งาน</p>
+          <div className="bg-white rounded-3xl p-5 max-w-xs w-full text-center shadow-xl space-y-3">
+            {testScanState === 'scanning' ? (
+              <div className="relative aspect-square w-44 mx-auto rounded-full overflow-hidden border-4 border-blue-500 bg-black shadow-md">
+                <video
+                  ref={testScanVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover scale-x-[-1]"
+                />
+                <div className="absolute inset-0 border-4 border-cyan-400/50 rounded-full animate-pulse pointer-events-none" />
+              </div>
+            ) : (
+              <div
+                className={`w-20 h-20 rounded-full border-4 mx-auto flex items-center justify-center ${
+                  testScanState === 'success'
+                    ? 'bg-emerald-50 border-emerald-500'
+                    : 'bg-rose-50 border-rose-400'
+                }`}
+              >
+                {testScanState === 'success' ? (
+                  <CheckCircle2 className="w-10 h-10 text-emerald-600" />
+                ) : (
+                  <ScanFace className="w-10 h-10 text-rose-500" />
+                )}
               </div>
             )}
+
+            <h3 className="font-bold text-slate-800 text-sm">
+              {testScanState === 'scanning'
+                ? 'กำลังทดสอบสแกนใบหน้าจริง...'
+                : testScanState === 'success'
+                ? 'ผลการตรวจสอบใบหน้า AI: ผ่าน ✓'
+                : 'ผลการตรวจสอบใบหน้า AI: ไม่ผ่าน'}
+            </h3>
+
+            {testScanState === 'scanning' && (
+              <p className="text-[11px] text-slate-500">{testScanMsg}</p>
+            )}
+
+            {testScanState === 'success' && (
+              <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs text-emerald-800">
+                <p className="font-bold">ค่าความเหมือนจริง: {similarityScore}%</p>
+                <p className="text-[11px] text-emerald-600 mt-0.5">{testScanMsg}</p>
+              </div>
+            )}
+
+            {testScanState === 'failed' && (
+              <div className="p-3 bg-rose-50 rounded-2xl border border-rose-200 text-xs text-rose-700">
+                <p className="font-semibold">{testScanMsg}</p>
+              </div>
+            )}
+
             <button
-              onClick={() => setShowTestScanModal(false)}
-              className="w-full py-2 bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl"
+              type="button"
+              onClick={closeTestScanModal}
+              className="w-full py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-xl cursor-pointer"
             >
               ปิด
             </button>

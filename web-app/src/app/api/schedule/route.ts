@@ -64,6 +64,9 @@ export async function GET(req: NextRequest) {
       allCourses,
     });
   } catch (error: any) {
+    if (error?.digest === 'NEXT_PRERENDER_INTERRUPTED') {
+      throw error;
+    }
     console.error('API /api/schedule error:', error);
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

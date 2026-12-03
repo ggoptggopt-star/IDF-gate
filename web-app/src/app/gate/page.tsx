@@ -33,6 +33,7 @@ import {
   Clock,
   Navigation,
   LogOut,
+  Download,
 } from 'lucide-react';
 
 export default function GatePage() {
@@ -568,6 +569,27 @@ export default function GatePage() {
     };
   }, [cameraActive, modelsReady]);
 
+  const exportGateLogsCsv = () => {
+    const headers = ['เวลาผ่านประตู', 'รหัสคำร้อง', 'ชื่อนักศึกษา', 'ทิศทาง', 'ประเภทการเปิด', 'ความแม่นยำ (%)'];
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = logs.map((log) => [
+      log.gate_opened_at || '',
+      log.request_code || '-',
+      log.student_name || 'Manual Override',
+      log.direction === 'exit' ? 'ขาออก (Exit)' : 'ขากลับ (Return)',
+      log.trigger_type === 'ai_auto' ? 'AI Face Scan' : 'Guard Manual',
+      log.similarity_score ? `${(log.similarity_score * 100).toFixed(1)}%` : '-',
+    ]);
+    const csvContent = '\uFEFF' + [headers.map(esc).join(','), ...rows.map((row) => row.map(esc).join(','))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SmartGatePass_GateLogs_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Guard Emergency Manual Override
   const handleManualOverride = async () => {
     if (confirm('ยืนยันเปิดไม้กั้นฉุกเฉินด้วยคำสั่งเจ้าหน้าที่ รปภ. (Manual Release)?')) {
@@ -789,7 +811,7 @@ export default function GatePage() {
                   <Navigation className="w-5 h-5 animate-pulse text-emerald-200" />
                   <div className="text-left">
                     <div className="font-bold text-xs">สแกนผ่านเรียบร้อย!</div>
-                    <div className="text-[10px] text-emerald-100">กำลังพาเข้าหน้า Rider Trip Mode ใน 2 วินาที...</div>
+                    <div className="text-[10px] text-emerald-100">อนุญาตผ่านประตูแล้ว • กดเพื่อดูพิกัดการเดินทางสด</div>
                   </div>
                 </div>
                 <Link
@@ -1016,13 +1038,24 @@ export default function GatePage() {
             <div className="pt-2">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-slate-700">ประวัติการผ่านไม้กั้น Real-time (Audit Trail):</span>
-                <button
-                  onClick={fetchLogs}
-                  className="text-[11px] text-[#0066CC] font-semibold flex items-center gap-1 hover:underline"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  <span>รีเฟรช</span>
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={exportGateLogsCsv}
+                    className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Export CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={fetchLogs}
+                    className="text-[11px] text-[#0066CC] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>รีเฟรช</span>
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-2 max-h-48 overflow-y-auto no-scrollbar">

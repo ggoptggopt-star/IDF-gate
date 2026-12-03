@@ -21,6 +21,7 @@ import {
   Eye,
   X,
   Navigation,
+  Download,
 } from 'lucide-react';
 import { playNotificationSound } from '@/lib/notifications';
 
@@ -138,6 +139,40 @@ export default function ApproverDashboard() {
     }
   };
 
+  const exportRequestsCsv = () => {
+    const statusMap: Record<string, string> = {
+      pending: 'รอพิจารณา',
+      approved: 'อนุมัติแล้ว',
+      rejected: 'ไม่อนุมัติ',
+      cancelled: 'ยกเลิกแล้ว',
+      completed_exit: 'ออกนอกวิทยาลัยแล้ว',
+      returned: 'กลับเข้าวิทยาลัยแล้ว',
+    };
+    const headers = ['รหัสคำร้อง', 'วันที่ขอออก', 'ชื่อนักศึกษา', 'รหัสนักศึกษา', 'ชั้นเรียน', 'เหตุผล', 'จุดหมายปลายทาง', 'เวลาออก', 'เวลากลับ', 'สถานะ', 'ขั้นตอน'];
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = displayedRequests.map((r) => [
+      r.request_code,
+      r.leave_date,
+      r.student_name || '',
+      r.student_code || '',
+      r.group_code || '',
+      r.reason || '',
+      r.destination_name || '',
+      r.allowed_start_time || '',
+      r.allowed_end_time || '',
+      statusMap[r.overall_status] || r.overall_status,
+      `${r.current_step}/5`,
+    ]);
+    const csvContent = '\uFEFF' + [headers.map(esc).join(','), ...rows.map((row) => row.map(esc).join(','))].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SmartGatePass_Requests_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-4">
       {/* Lightbox Image Preview Modal */}
@@ -186,6 +221,17 @@ export default function ApproverDashboard() {
 
           <div className="w-11 h-11 rounded-2xl bg-white/10 flex items-center justify-center text-emerald-400 shrink-0">
             {React.createElement(getStepIcon(userStep || 1), { className: 'w-6 h-6' })}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={exportRequestsCsv}
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm shrink-0"
+              title="ดาวน์โหลดรายงานเป็นไฟล์ Excel (CSV)"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
           </div>
         </div>
       </div>
@@ -246,8 +292,9 @@ export default function ApproverDashboard() {
         ) : (
           displayedRequests.map((r) => {
             const isMyTurn = isAssignedToCurrentStep(r);
-            const isApproved = r.overall_status === 'approved';
+            const isApproved = r.overall_status === 'approved' || r.overall_status === 'completed_exit' || r.overall_status === 'returned';
             const isRejected = r.overall_status === 'rejected';
+            const isCancelled = r.overall_status === 'cancelled';
 
             return (
               <div
@@ -291,7 +338,13 @@ export default function ApproverDashboard() {
                         <span>ไม่อนุมัติ</span>
                       </span>
                     )}
-                    {!isApproved && !isRejected && (
+                    {isCancelled && (
+                      <span className="px-3 py-1 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-full flex items-center gap-1">
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>ยกเลิกแล้ว</span>
+                      </span>
+                    )}
+                    {!isApproved && !isRejected && !isCancelled && (
                       <span className="px-3 py-1 bg-amber-50 text-amber-700 border border-amber-300 text-xs font-bold rounded-full">
                         รอขั้นที่ {r.current_step}/5
                       </span>

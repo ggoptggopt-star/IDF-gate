@@ -5,6 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { ScanFace, Lock, User, ShieldCheck, MessageCircle, ArrowRight, Camera, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
 import BankingFaceKycModal from '@/components/BankingFaceKycModal';
+import {
+  loadFaceModels,
+  detectSingleFaceFromVideo,
+  extractFaceDescriptorFromImageSrc,
+  findBestFaceMatch,
+  EnrolledFaceRecord,
+} from '@/lib/faceRecognition';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -30,10 +37,14 @@ export default function LoginPage() {
     }
   }, [user, isLoading, router]);
 
-  // Face ID modal state
+  // Face ID modal state (Real 128-D Webcam Face Recognition)
   const [showFaceModal, setShowFaceModal] = useState(false);
   const [faceScanState, setFaceScanState] = useState<'scanning' | 'matched' | 'failed'>('scanning');
+  const [faceScanMessage, setFaceScanMessage] = useState('กำลังเปิดกล้องและโหลดโมเดล AI...');
   const [matchedStudentName, setMatchedStudentName] = useState('');
+  const faceLoginVideoRef = useRef<HTMLVideoElement | null>(null);
+  const faceLoginStreamRef = useRef<MediaStream | null>(null);
+  const faceLoginActiveRef = useRef<boolean>(false);
 
   // Enroll camera state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -62,25 +73,121 @@ export default function LoginPage() {
     }
   };
 
-  const startFaceScan = () => {
+  const stopFaceLoginCamera = () => {
+    faceLoginActiveRef.current = false;
+    if (faceLoginStreamRef.current) {
+      faceLoginStreamRef.current.getTracks().forEach((t) => t.stop());
+      faceLoginStreamRef.current = null;
+    }
+  };
+
+  const closeFaceModal = () => {
+    stopFaceLoginCamera();
+    setShowFaceModal(false);
+  };
+
+  const startFaceScan = async () => {
     setShowFaceModal(true);
     setFaceScanState('scanning');
-    
-    // Simulate AI Face detection and match with demo student
-    setTimeout(() => {
-      const demoStudent = users.find((u) => u.username === username) || users.find((u) => u.role === 'student');
-      if (demoStudent) {
-        setMatchedStudentName(demoStudent.full_name);
-        setFaceScanState('matched');
-        setTimeout(async () => {
-          await loginWithFace(demoStudent.id, rememberMe);
-          setShowFaceModal(false);
-          router.push('/chat');
-        }, 1200);
-      } else {
-        setFaceScanState('failed');
+    setFaceScanMessage('กำลังเปิดกล้องเว็บแคมและโหลดโมเดล AI...');
+    setMatchedStudentName('');
+    faceLoginActiveRef.current = true;
+
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
-    }, 1800);
+
+      if (!faceLoginActiveRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      faceLoginStreamRef.current = stream;
+      if (faceLoginVideoRef.current) {
+        faceLoginVideoRef.current.srcObject = stream;
+        await faceLoginVideoRef.current.play().catch(() => {});
+      }
+
+      await loadFaceModels();
+      const embRes = await fetch('/api/face/embeddings');
+      const embData = await embRes.json();
+      const list: EnrolledFaceRecord[] = embData.success && Array.isArray(embData.embeddings) ? [...embData.embeddings] : [];
+
+      for (let i = 0; i < list.length; i++) {
+        if ((!list[i].embedding_vector || list[i].embedding_vector!.length !== 128) && list[i].snapshot_straight) {
+          try {
+            const vec = await extractFaceDescriptorFromImageSrc(list[i].snapshot_straight!);
+            if (vec && vec.length === 128) {
+              list[i] = { ...list[i], embedding_vector: vec };
+              fetch('/api/face/embeddings', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ user_id: list[i].user_id, embedding_vector: vec }),
+              }).catch(() => {});
+            }
+          } catch {}
+        }
+      }
+
+      const validEnrolled = list.filter((e) => e.embedding_vector && e.embedding_vector.length === 128);
+      if (validEnrolled.length === 0) {
+        stopFaceLoginCamera();
+        setFaceScanState('failed');
+        setFaceScanMessage('ยังไม่มีข้อมูลใบหน้าที่ลงทะเบียนในระบบ กรุณาลงทะเบียนใบหน้าก่อนครับ');
+        return;
+      }
+
+      setFaceScanMessage('กรุณามองตรงไปที่กล้อง กำลังตรวจจับใบหน้า...');
+
+      // Try up to 15 frames (~7.5s) to detect and match a real face
+      for (let attempt = 0; attempt < 15 && faceLoginActiveRef.current; attempt++) {
+        await new Promise((r) => setTimeout(r, 500));
+        if (!faceLoginActiveRef.current || !faceLoginVideoRef.current) break;
+
+        const det = await detectSingleFaceFromVideo(faceLoginVideoRef.current);
+        if (!det) continue;
+
+        const match = findBestFaceMatch(det.descriptor, validEnrolled, 0.55);
+        if (match.matched && match.student) {
+          stopFaceLoginCamera();
+          setMatchedStudentName(match.student.full_name);
+          setFaceScanState('matched');
+          setFaceScanMessage(`ยืนยันใบหน้าสำเร็จ (${Math.round(match.similarityScore * 100)}%)`);
+          const matchedId = match.student.user_id;
+          const matchedUser = users.find((u) => u.id === matchedId);
+          setTimeout(async () => {
+            await loginWithFace(matchedId, rememberMe);
+            setShowFaceModal(false);
+            if (matchedUser?.role === 'admin' || matchedUser?.role === 'guard') {
+              router.push('/gate');
+            } else {
+              router.push('/chat');
+            }
+          }, 1100);
+          return;
+        } else {
+          setFaceScanMessage('พบใบหน้าแต่ยังไม่ตรงกับบัญชีในระบบ กำลังตรวจสอบซ้ำ...');
+        }
+      }
+
+      if (faceLoginActiveRef.current) {
+        stopFaceLoginCamera();
+        setFaceScanState('failed');
+        setFaceScanMessage('ไม่พบใบหน้าที่ตรงกับบัญชีในระบบ กรุณาลองใหม่หรือล็อกอินด้วยรหัสผ่าน');
+      }
+    } catch (err) {
+      console.error('Face ID login error:', err);
+      stopFaceLoginCamera();
+      setFaceScanState('failed');
+      setFaceScanMessage('ไม่สามารถเปิดกล้องเว็บแคมได้ กรุณาตรวจสอบสิทธิ์การใช้กล้อง');
+    }
   };
 
   const startCamera = async () => {
@@ -407,45 +514,57 @@ export default function LoginPage() {
         </p>
       </footer>
 
-      {/* Face ID Simulation Modal */}
+      {/* Real 128-D Face ID Login Modal */}
       {showFaceModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-xl animate-scaleUp">
-            <div className="relative w-28 h-28 mx-auto mb-4 flex items-center justify-center">
-              <div className={`w-full h-full rounded-full border-4 ${
-                faceScanState === 'matched' ? 'border-emerald-500 bg-emerald-50' : 'border-blue-500 animate-spin bg-blue-50'
-              }`}></div>
-              <div className="absolute inset-0 flex items-center justify-center">
-                {faceScanState === 'matched' ? (
-                  <CheckCircle2 className="w-12 h-12 text-emerald-500" />
-                ) : (
-                  <ScanFace className="w-12 h-12 text-blue-600" />
-                )}
+          <div className="bg-white rounded-3xl p-5 max-w-xs w-full text-center shadow-xl animate-scaleUp space-y-3">
+            {faceScanState === 'scanning' ? (
+              <div className="relative aspect-square w-48 mx-auto rounded-full overflow-hidden border-4 border-blue-500 bg-black shadow-md">
+                <video
+                  ref={faceLoginVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover scale-x-[-1]"
+                />
+                <div className="absolute inset-0 border-4 border-cyan-400/50 rounded-full animate-pulse pointer-events-none" />
               </div>
-            </div>
-
-            <h3 className="font-bold text-slate-800 text-base mb-1">
-              {faceScanState === 'scanning' && 'กำลังสแกนใบหน้า...'}
-              {faceScanState === 'matched' && 'ยืนยันตัวตนสำเร็จ!'}
-              {faceScanState === 'failed' && 'ไม่พบใบหน้าในระบบ'}
-            </h3>
-
-            <p className="text-xs text-slate-500 mb-4">
-              {faceScanState === 'scanning' && 'กรุณามองตรงไปที่กล้องเว็บแคม'}
-              {faceScanState === 'matched' && `ยินดีต้อนรับ ${matchedStudentName}`}
-              {faceScanState === 'failed' && 'กรุณาลองใหม่อีกครั้ง หรือล็อกอินด้วยรหัสผ่าน'}
-            </p>
-
-            {faceScanState === 'scanning' && (
-              <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                <div className="bg-blue-600 h-1.5 rounded-full animate-pulse w-3/4"></div>
+            ) : (
+              <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
+                <div
+                  className={`w-full h-full rounded-full border-4 flex items-center justify-center ${
+                    faceScanState === 'matched'
+                      ? 'border-emerald-500 bg-emerald-50'
+                      : 'border-rose-400 bg-rose-50'
+                  }`}
+                >
+                  {faceScanState === 'matched' ? (
+                    <CheckCircle2 className="w-12 h-12 text-emerald-500" />
+                  ) : (
+                    <AlertCircle className="w-12 h-12 text-rose-500" />
+                  )}
+                </div>
               </div>
             )}
 
-            {faceScanState === 'failed' && (
+            <div>
+              <h3 className="font-bold text-slate-800 text-base">
+                {faceScanState === 'scanning' && 'กำลังสแกนใบหน้าจริง (128-D)...'}
+                {faceScanState === 'matched' && 'ยืนยันตัวตนสำเร็จ!'}
+                {faceScanState === 'failed' && 'ไม่พบใบหน้าในระบบ'}
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                {faceScanState === 'matched'
+                  ? `ยินดีต้อนรับ ${matchedStudentName}`
+                  : faceScanMessage}
+              </p>
+            </div>
+
+            {faceScanState !== 'matched' && (
               <button
-                onClick={() => setShowFaceModal(false)}
-                className="w-full py-2 bg-slate-200 text-slate-700 text-xs rounded-xl font-medium"
+                type="button"
+                onClick={closeFaceModal}
+                className="w-full py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs rounded-xl font-semibold cursor-pointer"
               >
                 ปิดหน้าต่าง
               </button>

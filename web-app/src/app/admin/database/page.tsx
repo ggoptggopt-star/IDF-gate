@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/context/AuthContext';
 import {
   Database,
   ChevronLeft,
@@ -31,11 +33,24 @@ interface CurrentTableData {
 }
 
 export default function DatabaseViewerPage() {
+  const router = useRouter();
+  const { user, isLoading } = useAuth();
   const [tables, setTables] = useState<TableSummary[]>([]);
   const [selectedTable, setSelectedTable] = useState<string>('users');
   const [tableData, setTableData] = useState<CurrentTableData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Restrict /admin/database strictly to Admin role
+  useEffect(() => {
+    if (!isLoading) {
+      if (!user) {
+        router.replace('/login');
+      } else if (user.role !== 'admin') {
+        router.replace('/');
+      }
+    }
+  }, [user, isLoading, router]);
 
   const fetchTableData = async (tableName: string) => {
     setLoading(true);
@@ -99,6 +114,10 @@ export default function DatabaseViewerPage() {
         val !== null && val !== undefined && String(val).toLowerCase().includes(q)
       );
     }) || [];
+
+  if (isLoading || !user || user.role !== 'admin') {
+    return null;
+  }
 
   return (
     <div className="p-4 space-y-4 max-w-5xl mx-auto min-h-screen">

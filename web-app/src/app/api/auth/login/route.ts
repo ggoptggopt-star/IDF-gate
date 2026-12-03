@@ -10,9 +10,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'กรุณากรอกรหัสนักศึกษาหรือบุคลากร' }, { status: 400 });
     }
 
-    const user = queryOne<User>(`
+    if (!password) {
+      return NextResponse.json({ success: false, error: 'กรุณากรอกรหัสผ่าน' }, { status: 400 });
+    }
+
+    const userRow = queryOne<User & { password_hash?: string }>(`
       SELECT 
-        u.id, u.username, u.full_name, u.role, u.class_group_id, u.department_id,
+        u.id, u.username, u.password_hash, u.full_name, u.role, u.class_group_id, u.department_id,
         u.phone, u.email, u.avatar_url,
         cg.group_code, cg.level,
         d.name as department_name
@@ -22,9 +26,15 @@ export async function POST(req: NextRequest) {
       WHERE (u.username = ? OR u.full_name LIKE ?) AND u.is_active = 1
     `, username.trim(), `%${username.trim()}%`);
 
-    if (!user) {
+    if (!userRow) {
       return NextResponse.json({ success: false, error: 'ไม่พบบัญชีผู้ใช้งานในระบบ' }, { status: 404 });
     }
+
+    if (userRow.password_hash && String(password).trim() !== String(userRow.password_hash).trim()) {
+      return NextResponse.json({ success: false, error: 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' }, { status: 401 });
+    }
+
+    const { password_hash: _omit, ...user } = userRow;
 
     return NextResponse.json({
       success: true,

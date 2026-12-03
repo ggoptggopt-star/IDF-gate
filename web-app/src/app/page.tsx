@@ -222,7 +222,7 @@ export default function HomePage() {
                 <div className="border-t border-white/15 pt-3 flex items-center justify-between">
                   <div>
                     <p className="text-[11px] text-blue-200">
-                      อนุมัติโดย: ครูอรรถเมธ (ที่ปรึกษา) & รอง ผอ.
+                      อนุมัติโดย: {formatCleanName(activePass.step2_approver_name, 'คุณอรรถเมธ ตะโกนา')} & {formatCleanName(activePass.step5_approver_name, 'คุณชัยยศ มีสวัสดิ์')}
                     </p>
                     <p className="text-xs font-semibold text-emerald-300 flex items-center gap-1 mt-0.5">
                       <span>สถานะ:</span>

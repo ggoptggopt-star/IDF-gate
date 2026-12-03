@@ -1003,8 +1003,37 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       finalSlots.leave_date = todayDefault;
     }
 
-    // 3. If is_complete is true, query real timetable and create leave_requests record
+    // 3. If is_complete is true, check duplicate pending request then create leave_requests record
     if (aiResult.is_complete && finalSlots.destination_name && finalSlots.allowed_start_time && finalSlots.allowed_end_time) {
+      // Prevent duplicate pending requests for the same student
+      const existingPending = queryOne<LeaveRequest>(
+        `SELECT * FROM leave_requests WHERE student_id = ? AND overall_status = 'pending' ORDER BY created_at DESC LIMIT 1`,
+        student_id
+      );
+
+      if (existingPending) {
+        aiResult.is_complete = false;
+        aiResult.replyMessage = `⚠️ คุณมีคำร้องที่กำลังรอการพิจารณาอยู่แล้วครับ (${existingPending.request_code} • ไปที่ ${existingPending.destination_name || 'นอกวิทยาลัย'} วันที่ ${existingPending.leave_date} ขั้นที่ ${existingPending.current_step}/5)\n\nกรุณารอผลการพิจารณา หรือกดปุ่ม "ยกเลิกคำขอ" ในการ์ดคำร้องเดิมก่อน จึงจะสามารถยื่นคำร้องใหม่ได้ครับ`;
+        createdRequest = queryOne<LeaveRequest>(`
+          SELECT lr.*, 
+            u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name,
+            u1.full_name as step1_approver_name,
+            u2.full_name as step2_approver_name,
+            u3.full_name as step3_approver_name,
+            u4.full_name as step4_approver_name,
+            u5.full_name as step5_approver_name
+          FROM leave_requests lr
+          JOIN users u ON lr.student_id = u.id
+          LEFT JOIN class_groups cg ON u.class_group_id = cg.id
+          LEFT JOIN courses_schedule cs ON lr.course_id = cs.id
+          LEFT JOIN users u1 ON lr.step1_teacher_id = u1.id
+          LEFT JOIN users u2 ON lr.step2_advisor_id = u2.id
+          LEFT JOIN users u3 ON lr.step3_dept_head_id = u3.id
+          LEFT JOIN users u4 ON lr.step4_discipline_id = u4.id
+          LEFT JOIN users u5 ON lr.step5_deputy_id = u5.id
+          WHERE lr.id = ?
+        `, existingPending.id) || null;
+      } else {
       // Lookup student info
       const student = queryOne(`
         SELECT u.*, cg.advisor_teacher_id, d.head_teacher_id
@@ -1133,6 +1162,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
         url: '/chat',
         tag: `req-${newId}-step-1`,
       }).catch(() => {});
+      }
     }
 
     return NextResponse.json({
