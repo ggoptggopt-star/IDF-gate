@@ -162,8 +162,9 @@ export default function LoginPage() {
           setFaceScanMessage(`ยืนยันใบหน้าสำเร็จ (${Math.round(match.similarityScore * 100)}%)`);
           const matchedId = match.student.user_id;
           const matchedUser = users.find((u) => u.id === matchedId);
+          const liveDescriptor = Array.from(det.descriptor);
           setTimeout(async () => {
-            await loginWithFace(matchedId, rememberMe);
+            await loginWithFace(matchedId, rememberMe, liveDescriptor);
             setShowFaceModal(false);
             if (matchedUser?.role === 'admin' || matchedUser?.role === 'guard') {
               router.push('/gate');

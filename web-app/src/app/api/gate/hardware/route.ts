@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireRoles } from '@/lib/auth';
 
 // Validate local IPv4 or mDNS hostname to prevent unsafe arbitrary URLs
 function isValidEsp32Host(ip: string): boolean {
@@ -10,6 +11,9 @@ function isValidEsp32Host(ip: string): boolean {
 
 // GET /api/gate/hardware?ip=192.168.1.105 — Ping ESP32 & read live HC-SR04 status
 export async function GET(req: NextRequest) {
+  const auth = requireRoles(req, ['admin', 'guard']);
+  if (auth.error) return auth.error;
+
   try {
     const { searchParams } = new URL(req.url);
     const ip = (searchParams.get('ip') || '').trim();
@@ -63,6 +67,9 @@ export async function GET(req: NextRequest) {
 
 // POST /api/gate/hardware — Forward open/close/deny command from Next.js server to ESP32 over LAN
 export async function POST(req: NextRequest) {
+  const auth = requireRoles(req, ['admin', 'guard']);
+  if (auth.error) return auth.error;
+
   try {
     const body = await req.json();
     const {

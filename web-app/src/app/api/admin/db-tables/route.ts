@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { requireRoles } from '@/lib/auth';
 
 const TABLES_INFO: { [key: string]: { thaiName: string; desc: string } } = {
   departments: { thaiName: 'แผนกวิชา', desc: 'ข้อมูลแผนกวิชาเทคโนโลยีธุรกิจดิจิทัล' },
   class_groups: { thaiName: 'กลุ่มเรียน / ห้องเรียน', desc: 'ห้องเรียน ปวช.1 ถึง ปวส.2 และครูที่ปรึกษา' },
   users: { thaiName: 'ผู้ใช้งานระบบ (8 บทบาท)', desc: 'นักศึกษา, ครูผู้สอน, ผู้บริหาร, รปภ., แอดมิน' },
   courses_schedule: { thaiName: 'ตารางสอนและรายวิชา', desc: 'ตารางสอนจริง ภาคเรียนที่ 2/2569 สำหรับผูกครูขั้นที่ 1' },
-  face_embeddings: { thaiName: 'ข้อมูลใบหน้า AI (512 มิติ)', desc: 'เวกเตอร์คุณลักษณะใบหน้าสำหรับ AI Face Recognition' },
+  face_embeddings: { thaiName: 'ข้อมูลใบหน้า AI (128 มิติ)', desc: 'เวกเตอร์คุณลักษณะใบหน้า 128 มิติสำหรับ AI Face Recognition' },
   leave_requests: { thaiName: 'ใบคำร้องขออนุญาตออก', desc: 'ข้อมูลขอออก, ผลอนุมัติ 5 ขั้นตอน และพิกัดเช็คอิน GPS' },
   gate_exit_logs: { thaiName: 'ประวัติการผ่านไม้กั้น (Audit Log)', desc: 'บันทึกเวลาเปิดไม้กั้น ขาออก/ขากลับ และค่าความแม่นยำ AI' },
 };
 
 export async function GET(req: NextRequest) {
+  const auth = requireRoles(req, ['admin']);
+  if (auth.error) return auth.error;
+
   try {
     const { searchParams } = new URL(req.url);
     const tableName = searchParams.get('table');
@@ -36,9 +40,15 @@ export async function GET(req: NextRequest) {
       }
     });
 
-    // 2. If specific table requested, return schema and rows
+    // 2. If specific table requested, return schema and rows (mask sensitive password_hash)
     if (tableName && TABLES_INFO[tableName]) {
-      const tableData = query(`SELECT * FROM ${tableName} ORDER BY rowid DESC`);
+      const rawData = query<Record<string, any>>(`SELECT * FROM ${tableName} ORDER BY rowid DESC`);
+      const tableData = tableName === 'users'
+        ? rawData.map((row) => ({
+            ...row,
+            password_hash: row.password_hash ? '•••••••• (protected)' : null,
+          }))
+        : rawData;
       // Get column names
       const columns = tableData.length > 0 ? Object.keys(tableData[0]) : [];
 

@@ -1,4 +1,5 @@
 import { getDb } from './db';
+import { hashPassword } from './auth';
 
 export function seedDatabase() {
   const db = getDb();
@@ -28,34 +29,35 @@ export function seedDatabase() {
   `);
 
   const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+  const defaultPassHash = hashPassword('123456');
 
   // บุคลากรและครู
   userStmt.run(
-    'user-head-pattana', 'teacher_pattana', '123456', 'ครูพัฒนา กลมพันธ์', 'dept_head',
+    'user-head-pattana', 'teacher_pattana', defaultPassHash, 'ครูพัฒนา กลมพันธ์', 'dept_head',
     null, 'dept-dbt', '081-111-1111', 'pattana@oicec.ac.th',
     'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-t-atthamed', 'teacher_atthamed', '123456', 'ครูอรรถเมธ ตะโกนา', 'subject_teacher',
+    'user-t-atthamed', 'teacher_atthamed', defaultPassHash, 'ครูอรรถเมธ ตะโกนา', 'subject_teacher',
     null, 'dept-dbt', '082-222-2222', 'atthamed@oicec.ac.th',
     'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-t-thanaphisit', 'teacher_thanaphisit', '123456', 'ครูธนพิสิษฐ์ ทาพา (ครูที่ปรึกษา)', 'advisor',
+    'user-t-thanaphisit', 'teacher_thanaphisit', defaultPassHash, 'ครูธนพิสิษฐ์ ทาพา (ครูที่ปรึกษา)', 'advisor',
     null, 'dept-dbt', '083-333-3333', 'thanaphisit@oicec.ac.th',
     'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-t-arunee', 'teacher_arunee', '123456', 'ครูอรุณี สุนทรมณี', 'subject_teacher',
+    'user-t-arunee', 'teacher_arunee', defaultPassHash, 'ครูอรุณี สุนทรมณี', 'subject_teacher',
     null, 'dept-dbt', '084-444-4444', 'arunee@oicec.ac.th',
     'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-t-rattanawadee', 'teacher_rattanawadee', '123456', 'ครูรัตนาวดี อ่ำเจริญ', 'subject_teacher',
+    'user-t-rattanawadee', 'teacher_rattanawadee', defaultPassHash, 'ครูรัตนาวดี อ่ำเจริญ', 'subject_teacher',
     null, 'dept-dbt', '085-555-5555', 'rattanawadee@oicec.ac.th',
     'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150',
     1, nowStr
@@ -63,25 +65,25 @@ export function seedDatabase() {
 
   // ฝ่ายปกครอง & รอง ผอ. & รปภ. & แอดมิน
   userStmt.run(
-    'user-discipline-01', 'discipline_01', '123456', 'เจ้าหน้าที่งานปกครอง วก.องครักษ์', 'discipline',
+    'user-discipline-01', 'discipline_01', defaultPassHash, 'เจ้าหน้าที่งานปกครอง วก.องครักษ์', 'discipline',
     null, null, '086-666-6666', 'discipline@oicec.ac.th',
     'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-deputy-chaiyot', 'deputy_dir_01', '123456', 'นายชัยยศ มีสวัสดิ์', 'deputy_director',
+    'user-deputy-chaiyot', 'deputy_dir_01', defaultPassHash, 'นายชัยยศ มีสวัสดิ์', 'deputy_director',
     null, null, '087-777-7777', 'chaiyot@oicec.ac.th',
     'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-guard-gate1', 'guard_gate1', '123456', 'เจ้าหน้าที่ รปภ. ป้อมยามประตู 1', 'guard',
+    'user-guard-gate1', 'guard_gate1', defaultPassHash, 'เจ้าหน้าที่ รปภ. ป้อมยามประตู 1', 'guard',
     null, null, '088-888-8888', 'guard1@oicec.ac.th',
     'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-admin', 'admin_sys', '123456', 'ผู้ดูแลระบบกลาง วก.องครักษ์', 'admin',
+    'user-admin', 'admin_sys', defaultPassHash, 'ผู้ดูแลระบบกลาง วก.องครักษ์', 'admin',
     null, null, '080-000-0000', 'admin@oicec.ac.th',
     'https://images.unsplash.com/photo-1463453091185-61582044d556?w=150',
     1, nowStr
@@ -89,19 +91,19 @@ export function seedDatabase() {
 
   // นักศึกษา
   userStmt.run(
-    'user-stu-akkaracha', '6731901001', '123456', 'นายอัครชา เปมะวิภาต', 'student',
+    'user-stu-akkaracha', '6731901001', defaultPassHash, 'นายอัครชา เปมะวิภาต', 'student',
     'grp-hvc2', 'dept-dbt', '089-999-9991', 'akkaracha@student.oicec.ac.th',
     'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-stu-nattaphon', '6731901002', '123456', 'นายนัฐพล โหยหวล', 'student',
+    'user-stu-nattaphon', '6731901002', defaultPassHash, 'นายนัฐพล โหยหวล', 'student',
     'grp-hvc2', 'dept-dbt', '089-999-9992', 'nattaphon@student.oicec.ac.th',
     'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=150',
     1, nowStr
   );
   userStmt.run(
-    'user-stu-vc3-demo', '6521901001', '123456', 'นายสมชาย รักเรียน', 'student',
+    'user-stu-vc3-demo', '6521901001', defaultPassHash, 'นายสมชาย รักเรียน', 'student',
     'grp-vc3', 'dept-dbt', '089-999-9993', 'somchai@student.oicec.ac.th',
     'https://images.unsplash.com/photo-1501196354995-cbb51c65aaea?w=150',
     0, null

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { queryOne } from '@/lib/db';
+import { queryOne, execute } from '@/lib/db';
+import { hashPassword, verifyPassword, setSessionCookie } from '@/lib/auth';
 import { User } from '@/types';
 
 export async function POST(req: NextRequest) {
@@ -30,17 +31,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'ไม่พบบัญชีผู้ใช้งานในระบบ' }, { status: 404 });
     }
 
-    if (userRow.password_hash && String(password).trim() !== String(userRow.password_hash).trim()) {
+    const { valid, needsRehash } = verifyPassword(String(password), userRow.password_hash);
+    if (!valid) {
       return NextResponse.json({ success: false, error: 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' }, { status: 401 });
+    }
+
+    // Transparently upgrade legacy plaintext password to scrypt hash
+    if (needsRehash) {
+      try {
+        const newHash = hashPassword(String(password).trim());
+        execute(`UPDATE users SET password_hash = ? WHERE id = ?`, newHash, userRow.id);
+      } catch (rehashErr) {
+        console.warn('Password rehash skipped:', rehashErr);
+      }
     }
 
     const { password_hash: _omit, ...user } = userRow;
 
-    return NextResponse.json({
+    const res = NextResponse.json({
       success: true,
       message: 'เข้าสู่ระบบสำเร็จ',
       user,
     });
+    setSessionCookie(res, req, { id: user.id, username: user.username, role: user.role });
+    return res;
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

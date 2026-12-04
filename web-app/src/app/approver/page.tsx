@@ -12,10 +12,19 @@ export default function ApproverPage() {
   const { user, isLoading } = useAuth();
 
   useEffect(() => {
-    if (!isLoading && !user) {
-      router.replace('/login');
+    if (!isLoading) {
+      if (!user) {
+        router.replace('/login');
+      } else if (user.role === 'student') {
+        router.replace('/');
+      }
     }
   }, [user, isLoading, router]);
+
+  if (isLoading || !user || user.role === 'student') {
+    return null;
+  }
+
   return (
     <div className="p-4 space-y-4">
       <div className="flex items-center gap-2 pt-2">

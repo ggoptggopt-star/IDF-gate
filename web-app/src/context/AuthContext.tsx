@@ -10,7 +10,7 @@ interface AuthContextType {
   rememberDevice: boolean;
   setRememberDevice: (val: boolean) => void;
   login: (username: string, password?: string, remember?: boolean) => Promise<boolean>;
-  loginWithFace: (userId?: string, remember?: boolean) => Promise<boolean>;
+  loginWithFace: (userId?: string, remember?: boolean, descriptor?: number[]) => Promise<boolean>;
   switchRole: (identifier: string) => void;
   logout: () => void;
   refreshUsers: () => Promise<void>;
@@ -95,10 +95,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const loginWithFace = async (userId?: string, remember = true): Promise<boolean> => {
-    const targetUser = userId
-      ? users.find((u) => u.id === userId)
-      : users.find((u) => u.role === 'student');
+  const loginWithFace = async (userId?: string, remember = true, descriptor?: number[]): Promise<boolean> => {
+    let targetUser: User | undefined;
+
+    if (descriptor && descriptor.length === 128) {
+      try {
+        const res = await fetch('/api/auth/face-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ descriptor }),
+        });
+        const data = await res.json();
+        if (data.success && data.user) {
+          targetUser = data.user;
+        }
+      } catch (err) {
+        console.error('Face login API error:', err);
+      }
+    }
+
+    if (!targetUser) {
+      targetUser = userId
+        ? users.find((u) => u.id === userId)
+        : users.find((u) => u.role === 'student');
+    }
 
     if (targetUser) {
       setUser(targetUser);
@@ -139,6 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem('sgp_user_id');
       sessionStorage.removeItem('sgp_user_id');
       localStorage.setItem('sgp_logged_out', 'true');
+      fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     }
   };
 
