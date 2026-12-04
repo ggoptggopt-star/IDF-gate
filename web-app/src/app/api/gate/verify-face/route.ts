@@ -2,9 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
+import {
+  expireOutdatedRequests,
+  getBangkokNow,
+  parseTimeToMinutes,
+  formatMinutesToHHMM,
+  RETURN_GRACE_MINUTES,
+} from '@/lib/requestExpiry';
 
 export async function POST(req: NextRequest) {
   try {
+    expireOutdatedRequests();
     const body = await req.json();
     const {
       student_id,
@@ -72,12 +80,8 @@ export async function POST(req: NextRequest) {
       if (request && request.overall_status === 'approved' && request.synced_to_gate === 1) {
         // 1. Enforce leave_date matches today (Asia/Bangkok)
         const now = new Date();
-        const todayBkk = new Intl.DateTimeFormat('en-CA', {
-          timeZone: 'Asia/Bangkok',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-        }).format(now);
+        const { todayBkk, nowMinutes: currentTotalMinutes } = getBangkokNow();
+        const endTotalMinutes = parseTimeToMinutes(request.allowed_end_time);
 
         if (request.leave_date && request.leave_date !== todayBkk) {
           isAuthorized = false;
@@ -85,18 +89,12 @@ export async function POST(req: NextRequest) {
             request.leave_date > todayBkk
               ? `คำร้องนี้สำหรับวันที่ ${request.leave_date} (ยังไม่ถึงวันที่ขออนุญาต)`
               : `คำร้องนี้หมดอายุแล้ว (สำหรับวันที่ ${request.leave_date})`;
+        } else if (endTotalMinutes !== null && currentTotalMinutes > endTotalMinutes) {
+          isAuthorized = false;
+          reasonText = `คำร้องนี้หมดอายุแล้ว (เลยเวลาสิ้นสุด ${request.allowed_end_time} น.)`;
         } else if (request.allowed_start_time) {
-          // 2. Enforce scan time rule: Can only scan when current time reaches allowed_start_time
-          const bkkHours = (now.getUTCHours() + 7) % 24;
-          const bkkMinutes = now.getUTCMinutes();
-          const currentTotalMinutes = bkkHours * 60 + bkkMinutes;
-
-          const timeParts = request.allowed_start_time.split(':');
-          if (timeParts.length >= 2) {
-            const startHour = parseInt(timeParts[0], 10);
-            const startMin = parseInt(timeParts[1], 10);
-            const startTotalMinutes = startHour * 60 + startMin;
-
+          const startTotalMinutes = parseTimeToMinutes(request.allowed_start_time);
+          if (startTotalMinutes !== null) {
             // Allow scanning starting 5 minutes before scheduled start time for gate queue buffer
             if (currentTotalMinutes < startTotalMinutes - 5) {
               isAuthorized = false;
@@ -112,6 +110,8 @@ export async function POST(req: NextRequest) {
         }
       } else if (!request) {
         reasonText = 'ไม่พบประวัติการยื่นคำร้องขออนุญาตออกนอกสถานศึกษา';
+      } else if (request.overall_status === 'expired') {
+        reasonText = `คำร้องนี้หมดอายุแล้ว (สำหรับวันที่ ${request.leave_date || '-'} เวลา ${request.allowed_start_time || '-'} - ${request.allowed_end_time || '-'} น.)`;
       } else if (request.overall_status === 'completed_exit') {
         reasonText = 'นักศึกษาได้สแกนผ่านประตูขาออกไปแล้ว (สถานะ: ออกนอกสถานศึกษาแล้ว)';
       } else if (request.overall_status === 'returned') {
@@ -124,7 +124,7 @@ export async function POST(req: NextRequest) {
         reasonText = `คำร้องอยู่ระหว่างการพิจารณา (ขั้นที่ ${request.current_step}/5)`;
       }
     } else {
-      // Return scan requirements:
+      // Return scan requirements (allow 30-min grace period & still allow return scan while flagging late):
       if (request && (request.overall_status === 'completed_exit' || (request.overall_status === 'approved' && request.synced_to_gate === 1))) {
         if (request.is_return_required === 0) {
           reasonText = 'คำร้องนี้ระบุไม่ต้องเดินทางกลับเข้าสถานศึกษา (ออกยาว/กลับบ้าน)';
@@ -133,6 +133,8 @@ export async function POST(req: NextRequest) {
         }
       } else if (!request) {
         reasonText = 'ไม่พบประวัติการยื่นคำร้องขออนุญาต';
+      } else if (request.overall_status === 'expired') {
+        reasonText = 'คำร้องนี้หมดอายุแล้ว ไม่พบประวัติการสแกนขาออก';
       } else if (request.overall_status === 'returned') {
         reasonText = 'นักศึกษาได้รายงานตัวกลับเข้าสถานศึกษาเรียบร้อยแล้ว';
       } else if (request.overall_status === 'cancelled') {
@@ -197,11 +199,29 @@ export async function POST(req: NextRequest) {
       nowStr
     );
 
+    // Compute return lateness info (30-min grace period)
+    let returnStatusNote = '';
+    if (resolvedDirection === 'return') {
+      const { todayBkk, nowMinutes } = getBangkokNow();
+      const endMin = parseTimeToMinutes(request.allowed_end_time);
+      if (endMin !== null) {
+        const graceEndMin = endMin + RETURN_GRACE_MINUTES;
+        const isPastReturn = (request.leave_date && request.leave_date < todayBkk) || (request.leave_date === todayBkk && nowMinutes > endMin);
+        const isPastGrace = (request.leave_date && request.leave_date < todayBkk) || (request.leave_date === todayBkk && nowMinutes > graceEndMin);
+        if (isPastGrace) {
+          returnStatusNote = ` (กลับเกินระยะผ่อนผัน ${RETURN_GRACE_MINUTES} นาที • เกิน ${formatMinutesToHHMM(graceEndMin)} น.)`;
+        } else if (isPastReturn) {
+          const lateMins = Math.max(1, nowMinutes - endMin);
+          returnStatusNote = ` (มาช้า ${lateMins} นาที • อยู่ในระยะผ่อนผัน ${RETURN_GRACE_MINUTES} นาที)`;
+        }
+      }
+    }
+
     // Push background notification to student and related approvers
     const notifTitle = resolvedDirection === 'exit'
       ? `🚪 ไม้กั้นเปิด: นักศึกษาเดินทางออกนอกสถานศึกษาแล้ว`
-      : `🏁 ไม้กั้นเปิด: นักศึกษารายงานตัวกลับเข้าสถานศึกษาแล้ว`;
-    const notifBody = `${student.full_name} (${student.username}) สแกนใบหน้าสำเร็จ (${(similarity_score * 100).toFixed(1)}%) รหัส: ${request.request_code}`;
+      : `🏁 ไม้กั้นเปิด: นักศึกษารายงานตัวกลับเข้าสถานศึกษาแล้ว${returnStatusNote ? ' (สาย)' : ''}`;
+    const notifBody = `${student.full_name} (${student.username}) สแกนใบหน้าสำเร็จ (${(similarity_score * 100).toFixed(1)}%) รหัส: ${request.request_code}${returnStatusNote}`;
 
     const involvedUsers = [
       student.id,
@@ -221,7 +241,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       authorized: true,
-      message: resolvedDirection === 'exit' ? 'อนุญาตให้ออกนอกสถานศึกษาได้ (ขาออก) ไม้กั้นกำลังเปิด' : 'รายงานตัวกลับเข้าสถานศึกษาสำเร็จ (ขากลับ) ไม้กั้นกำลังเปิด',
+      message:
+        resolvedDirection === 'exit'
+          ? 'อนุญาตให้ออกนอกสถานศึกษาได้ (ขาออก) ไม้กั้นกำลังเปิด'
+          : `รายงานตัวกลับเข้าสถานศึกษาสำเร็จ (ขากลับ) ไม้กั้นกำลังเปิด${returnStatusNote}`,
       similarity_score,
       student: {
         id: student.id,

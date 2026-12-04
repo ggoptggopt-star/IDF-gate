@@ -145,6 +145,7 @@ export default function ApproverDashboard() {
       approved: 'อนุมัติแล้ว',
       rejected: 'ไม่อนุมัติ',
       cancelled: 'ยกเลิกแล้ว',
+      expired: 'หมดอายุแล้ว',
       completed_exit: 'ออกนอกวิทยาลัยแล้ว',
       returned: 'กลับเข้าวิทยาลัยแล้ว',
     };
@@ -295,6 +296,7 @@ export default function ApproverDashboard() {
             const isApproved = r.overall_status === 'approved' || r.overall_status === 'completed_exit' || r.overall_status === 'returned';
             const isRejected = r.overall_status === 'rejected';
             const isCancelled = r.overall_status === 'cancelled';
+            const isExpired = r.overall_status === 'expired';
 
             return (
               <div
@@ -344,7 +346,13 @@ export default function ApproverDashboard() {
                         <span>ยกเลิกแล้ว</span>
                       </span>
                     )}
-                    {!isApproved && !isRejected && !isCancelled && (
+                    {isExpired && (
+                      <span className="px-3 py-1 bg-slate-100 text-slate-500 border border-slate-200 text-xs font-bold rounded-full flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>หมดอายุแล้ว</span>
+                      </span>
+                    )}
+                    {!isApproved && !isRejected && !isCancelled && !isExpired && (
                       <span className="px-3 py-1 bg-amber-50 text-amber-700 border border-amber-300 text-xs font-bold rounded-full">
                         รอขั้นที่ {r.current_step}/5
                       </span>

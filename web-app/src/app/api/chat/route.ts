@@ -3,6 +3,7 @@ import { queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { GoogleGenAI } from '@google/genai';
 import { sendPushToUsers } from '@/lib/webPushServer';
+import { expireOutdatedRequests } from '@/lib/requestExpiry';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -1003,8 +1004,9 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       finalSlots.leave_date = todayDefault;
     }
 
-    // 3. If is_complete is true, check duplicate pending request then create leave_requests record
+    // 3. If is_complete is true, expire outdated requests & check duplicate pending request then create leave_requests record
     if (aiResult.is_complete && finalSlots.destination_name && finalSlots.allowed_start_time && finalSlots.allowed_end_time) {
+      expireOutdatedRequests();
       // Prevent duplicate pending requests for the same student
       const existingPending = queryOne<LeaveRequest>(
         `SELECT * FROM leave_requests WHERE student_id = ? AND overall_status = 'pending' ORDER BY created_at DESC LIMIT 1`,

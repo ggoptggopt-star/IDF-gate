@@ -38,11 +38,87 @@ export default function HomePage() {
 
   const isApprover = user && ['subject_teacher', 'advisor', 'dept_head', 'discipline', 'deputy_director', 'admin'].includes(user.role);
 
-  // Active pass is the most recent approved or exiting request
-  const activePass = requests.find((r) => 
-    r.overall_status === 'approved' || 
-    (r.overall_status === 'completed_exit' && r.trip_stage !== 'completed')
-  );
+  // Current Bangkok date & minutes (computed in useEffect to satisfy Next.js prerender & tick every 60s)
+  const [todayBkk, setTodayBkk] = useState('');
+  const [nowBkkMinutes, setNowBkkMinutes] = useState(0);
+
+  useEffect(() => {
+    const syncBangkokClock = () => {
+      const nowObj = new Date();
+      setTodayBkk(
+        new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Bangkok',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+        }).format(nowObj)
+      );
+      const bkkTimeParts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Bangkok',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      })
+        .format(nowObj)
+        .split(':');
+      setNowBkkMinutes(
+        parseInt(bkkTimeParts[0] || '0', 10) * 60 + parseInt(bkkTimeParts[1] || '0', 10)
+      );
+    };
+    syncBangkokClock();
+    const timer = setInterval(syncBangkokClock, 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const parseHHMM = (t?: string | null): number | null => {
+    if (!t) return null;
+    const m = String(t).trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  };
+
+  const formatMins = (mins: number) => {
+    const w = ((mins % 1440) + 1440) % 1440;
+    return `${String(Math.floor(w / 60)).padStart(2, '0')}:${String(w % 60).padStart(2, '0')}`;
+  };
+
+  // Active pass:
+  // - completed_exit (still outside, not yet returned): always show (with 30-min grace/overdue warning if late)
+  // - approved: only show if leave_date >= todayBkk AND (if today & has HH:MM end time, not past allowed_end_time)
+  const activePass = requests.find((r) => {
+    if (r.overall_status === 'completed_exit' && r.trip_stage !== 'completed') {
+      return true;
+    }
+    if (r.overall_status === 'approved') {
+      if (r.leave_date && r.leave_date < todayBkk) return false;
+      if (r.leave_date === todayBkk) {
+        const endMin = parseHHMM(r.allowed_end_time);
+        if (endMin !== null && nowBkkMinutes > endMin) return false;
+      }
+      return true;
+    }
+    return false;
+  });
+
+  // Compute late-return grace info for activePass when student is currently outside
+  const activePassReturnInfo = (() => {
+    if (!activePass || activePass.overall_status !== 'completed_exit' || activePass.is_return_required === 0) {
+      return null;
+    }
+    const endMin = parseHHMM(activePass.allowed_end_time);
+    if (endMin === null) return null;
+    const graceEndMin = endMin + 30;
+    const isPastDate = Boolean(activePass.leave_date && activePass.leave_date < todayBkk);
+    const isPastReturn = isPastDate || (activePass.leave_date === todayBkk && nowBkkMinutes > endMin);
+    const isPastGrace = isPastDate || (activePass.leave_date === todayBkk && nowBkkMinutes > graceEndMin);
+    if (!isPastReturn) return null;
+    const remainingGrace = Math.max(0, graceEndMin - nowBkkMinutes);
+    return {
+      isPastGrace,
+      remainingGrace,
+      graceDeadline: formatMins(graceEndMin),
+    };
+  })();
 
   // Summary counts & latest request
   const approvedCount = requests.filter((r) =>
@@ -50,7 +126,7 @@ export default function HomePage() {
   ).length;
   const pendingCount = requests.filter((r) => r.overall_status === 'pending').length;
   const cancelledCount = requests.filter((r) =>
-    r.overall_status === 'cancelled' || r.overall_status === 'rejected'
+    ['cancelled', 'rejected', 'expired'].includes(r.overall_status)
   ).length;
   const latestReq = requests[0] || null;
 
@@ -200,8 +276,12 @@ export default function HomePage() {
                 <div>
                   <div className="flex items-center justify-between mb-3 text-xs">
                     <div className="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-md px-3 py-1 rounded-full text-white font-medium border border-white/20">
-                      <span className="w-2 h-2 rounded-full bg-cyan-300 animate-pulse"></span>
-                      <span>ใบอนุญาตมีผลใช้งาน (ACTIVE PASS)</span>
+                      <span className={`w-2 h-2 rounded-full animate-pulse ${activePassReturnInfo?.isPastGrace ? 'bg-rose-400' : activePassReturnInfo ? 'bg-amber-300' : 'bg-cyan-300'}`}></span>
+                      <span>
+                        {activePass.leave_date && activePass.leave_date > todayBkk
+                          ? `อนุมัติล่วงหน้า (${activePass.leave_date})`
+                          : 'ใบอนุญาตมีผลใช้งาน (ACTIVE PASS)'}
+                      </span>
                     </div>
                     <span className="font-mono text-white/90 text-[11px] font-semibold">{activePass.request_code}</span>
                   </div>
@@ -209,14 +289,28 @@ export default function HomePage() {
                   <h3 className="text-lg font-bold tracking-tight mb-1">
                     อนุญาตออกนอกวิทยาลัยชั่วคราว
                   </h3>
-                  <p className="text-xs text-blue-100 leading-relaxed mb-4">
-                    เหตุผล: {activePass.reason} • เวลา {activePass.allowed_start_time} - {activePass.allowed_end_time} น.
+                  <p className="text-xs text-blue-100 leading-relaxed mb-3">
+                    วันที่ {activePass.leave_date || todayBkk} • เหตุผล: {activePass.reason} • เวลา {activePass.allowed_start_time} - {activePass.allowed_end_time === 'ไม่กลับ' ? 'ไม่กลับ' : `${activePass.allowed_end_time} น.`}
                     {activePass.destination_name && (
                       <span className="block text-cyan-200 text-[11px] mt-0.5">
                         📍 ปลายทาง: {activePass.destination_name}
                       </span>
                     )}
                   </p>
+
+                  {activePassReturnInfo && (
+                    <div
+                      className={`mb-3 px-3 py-2 rounded-2xl text-xs font-semibold border ${
+                        activePassReturnInfo.isPastGrace
+                          ? 'bg-rose-500/25 border-rose-300/60 text-rose-100'
+                          : 'bg-amber-400/25 border-amber-200/60 text-amber-100'
+                      }`}
+                    >
+                      {activePassReturnInfo.isPastGrace
+                        ? `🚨 เกินเวลากลับและระยะผ่อนผัน 30 นาทีแล้ว (กำหนดไม่เกิน ${activePassReturnInfo.graceDeadline} น.) กรุณารีบกลับเข้าวิทยาลัยทันที`
+                        : `⚠️ เลยเวลากลับแล้ว! ผ่อนผันมาช้าได้อีก ${activePassReturnInfo.remainingGrace} นาที (ภายใน ${activePassReturnInfo.graceDeadline} น.)`}
+                    </div>
+                  )}
                 </div>
 
                 <div className="border-t border-white/15 pt-3 flex items-center justify-between">
@@ -228,7 +322,11 @@ export default function HomePage() {
                       <span>สถานะ:</span>
                       <span>
                         {activePass.overall_status === 'completed_exit'
-                          ? 'กำลังเดินทาง (Rider Mode)'
+                          ? activePassReturnInfo
+                            ? 'เลยเวลากลับ (รอสแกนกลับเข้าวิทยาลัย)'
+                            : 'กำลังเดินทาง (Rider Mode)'
+                          : activePass.leave_date && activePass.leave_date > todayBkk
+                          ? `รอถึงวันที่ ${activePass.leave_date}`
                           : 'พร้อมสแกนใบหน้าเปิดไม้กั้น'}
                       </span>
                     </p>
@@ -332,7 +430,7 @@ export default function HomePage() {
                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           : latestReq.overall_status === 'pending'
                           ? 'bg-amber-50 text-amber-700 border-amber-200'
-                          : latestReq.overall_status === 'cancelled'
+                          : latestReq.overall_status === 'cancelled' || latestReq.overall_status === 'expired'
                           ? 'bg-slate-100 text-slate-600 border-slate-200'
                           : latestReq.overall_status === 'rejected'
                           ? 'bg-rose-50 text-rose-600 border-rose-200'
@@ -345,6 +443,8 @@ export default function HomePage() {
                         ? 'อนุมัติแล้ว ✓'
                         : latestReq.overall_status === 'cancelled'
                         ? 'ยกเลิกแล้ว'
+                        : latestReq.overall_status === 'expired'
+                        ? 'หมดอายุแล้ว'
                         : latestReq.overall_status === 'rejected'
                         ? 'ไม่อนุมัติ'
                         : 'เสร็จสิ้น'}

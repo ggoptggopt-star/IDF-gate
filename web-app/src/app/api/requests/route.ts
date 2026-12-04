@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
+import { expireOutdatedRequests } from '@/lib/requestExpiry';
 
 export async function GET(req: NextRequest) {
   try {
+    expireOutdatedRequests();
     const { searchParams } = new URL(req.url);
     const studentId = searchParams.get('student_id');
     const status = searchParams.get('status');

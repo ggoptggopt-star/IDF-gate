@@ -79,6 +79,9 @@ export function getDb(): DatabaseSync {
     dbInstance.exec(`ALTER TABLE users ADD COLUMN face_enrolled_at TEXT;`);
   } catch {}
   try {
+    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN late_notified_at TEXT;`);
+  } catch {}
+  try {
     dbInstance.exec(`ALTER TABLE face_embeddings ADD COLUMN snapshot_straight TEXT;`);
   } catch {}
   try {
