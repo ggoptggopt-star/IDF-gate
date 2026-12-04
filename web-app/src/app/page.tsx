@@ -486,7 +486,7 @@ export default function HomePage() {
                     <p className="text-xs font-bold text-slate-800">คาบเรียนวันนี้</p>
                   </div>
                   <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-100 text-[10px] font-bold rounded-full">
-                    {todayDayName ? `วัน${todayDayName}` : 'ตารางเรียน'}
+                    {todayDayName ? `วัน${todayDayName}` : 'ตารางเรียน'}{user?.group_code ? ` • ${user.group_code}` : ''}
                   </span>
                 </div>
 

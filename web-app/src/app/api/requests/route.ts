@@ -3,6 +3,7 @@ import { query, queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
 import { expireOutdatedRequests } from '@/lib/requestExpiry';
+import { findOverlappingCourse } from '@/lib/scheduleHelper';
 
 export async function GET(req: NextRequest) {
   try {
@@ -90,25 +91,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'ไม่พบข้อมูลนักศึกษา' }, { status: 404 });
     }
 
-    // Lookup course teacher for Step 1
+    // Lookup course teacher for Step 1 (strictly by student's class_group_id + overlapping date/time)
     let validCourseId: string | null = null;
     let step1TeacherId: string | null = null;
     if (course_id) {
-      const course = queryOne(`SELECT id, teacher_id FROM courses_schedule WHERE id = ?`, course_id);
+      const course = queryOne(
+        `SELECT id, teacher_id FROM courses_schedule WHERE id = ? AND class_group_id = ?`,
+        course_id,
+        student.class_group_id
+      );
       if (course) {
         validCourseId = course.id;
         step1TeacherId = course.teacher_id;
       }
     }
-    // Fallback if no course is specified or course not found
     if (!validCourseId) {
-      const defaultCourse = queryOne(`SELECT id, teacher_id FROM courses_schedule WHERE class_group_id = ? LIMIT 1`, student.class_group_id) 
-        || queryOne(`SELECT id, teacher_id FROM courses_schedule LIMIT 1`);
-      if (defaultCourse) {
-        validCourseId = defaultCourse.id;
-        step1TeacherId = defaultCourse.teacher_id;
+      const overlapping = findOverlappingCourse(
+        student.class_group_id,
+        leave_date,
+        allowed_start_time,
+        allowed_end_time
+      );
+      if (overlapping) {
+        validCourseId = overlapping.id;
+        step1TeacherId = overlapping.teacher_id;
       } else {
-        step1TeacherId = 'user-t-atthamed';
+        // No overlapping class in this time window -> route Step 1 to advisor
+        validCourseId = null;
+        step1TeacherId = student.advisor_teacher_id || 'user-t-atthamed';
       }
     }
 

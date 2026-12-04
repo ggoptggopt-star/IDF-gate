@@ -109,20 +109,45 @@ export function seedDatabase() {
     0, null
   );
 
-  // 4. Courses Schedule
+  // 4. Courses Schedule (ครบทั้ง 5 กลุ่มเรียน ปวช.1/1 - ปวส.2/1)
   const courseStmt = db.prepare(`
     INSERT OR REPLACE INTO courses_schedule (id, course_code, course_name, class_group_id, teacher_id, room, day_of_week, start_time, end_time)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  // ปวส.2/1
-  courseStmt.run('cs-hvc2-wed-am', '31910-1003', 'การวิเคราะห์ข้อมูล', 'grp-hvc2', 'user-t-atthamed', 'ห้องปฏิบัติการ อวท.', 3, '08:00', '12:00');
-  courseStmt.run('cs-hvc2-thu-pm', '31910-2023', 'การบำรุงรักษาคอมพิวเตอร์และอุปกรณ์พกพา', 'grp-hvc2', 'user-head-pattana', 'ห้องคอม 4', 4, '13:00', '17:00');
-  courseStmt.run('cs-hvc2-fri-pm', '31910-2018', 'การผลิตสื่อมัลติมีเดียสำหรับธุรกิจดิจิทัล', 'grp-hvc2', 'user-t-arunee', 'ห้องคอม 3', 5, '13:00', '17:00');
-  courseStmt.run('cs-hvc2-tue-am', '31910-2017', 'เทคโนโลยีความจริงเสริม', 'grp-hvc2', 'user-t-thanaphisit', 'ห้องคอม 2', 2, '08:00', '12:00');
+  // ปวช.1/1
+  courseStmt.run('cs-vc1-mon-am', '21910-1001', 'การใช้คอมพิวเตอร์และสารสนเทศเพื่องานอาชีพ', 'grp-vc1', 'user-t-thanaphisit', 'ห้องคอม 1', 1, '08:00', '12:00');
+  courseStmt.run('cs-vc1-tue-pm', '21910-1002', 'พิมพ์ดีดไทยและอังกฤษเบื้องต้น', 'grp-vc1', 'user-t-arunee', 'ห้องคอม 2', 2, '13:00', '17:00');
+  courseStmt.run('cs-vc1-wed-am', '21910-1003', 'โปรแกรมตารางงาน', 'grp-vc1', 'user-t-rattanawadee', 'ห้องคอม 1', 3, '08:00', '12:00');
+  courseStmt.run('cs-vc1-thu-am', '21910-1004', 'เครือข่ายคอมพิวเตอร์เบื้องต้น', 'grp-vc1', 'user-t-atthamed', 'ห้องคอม 3', 4, '08:00', '12:00');
+  courseStmt.run('cs-vc1-fri-am', '21910-1005', 'หลักการเขียนโปรแกรมเบื้องต้น', 'grp-vc1', 'user-head-pattana', 'ห้องคอม 4', 5, '08:00', '12:00');
+
+  // ปวช.2/1
+  courseStmt.run('cs-vc2-mon-pm', '21910-2001', 'การออกแบบและพัฒนาเว็บไซต์', 'grp-vc2', 'user-t-arunee', 'ห้องคอม 2', 1, '13:00', '17:00');
+  courseStmt.run('cs-vc2-tue-am', '21910-2002', 'ระบบฐานข้อมูลเบื้องต้น', 'grp-vc2', 'user-t-atthamed', 'ห้องคอม 3', 2, '08:00', '12:00');
+  courseStmt.run('cs-vc2-wed-pm', '21910-2003', 'โปรแกรมกราฟิกสำหรับธุรกิจดิจิทัล', 'grp-vc2', 'user-t-thanaphisit', 'ห้องคอม 2', 3, '13:00', '17:00');
+  courseStmt.run('cs-vc2-thu-am', '21910-2004', 'การประกอบและบำรุงรักษาคอมพิวเตอร์', 'grp-vc2', 'user-head-pattana', 'ห้องคอม 4', 4, '08:00', '12:00');
+  courseStmt.run('cs-vc2-fri-pm', '21910-2005', 'พาณิชย์อิเล็กทรอนิกส์เบื้องต้น', 'grp-vc2', 'user-t-rattanawadee', 'ห้องคอม 1', 5, '13:00', '17:00');
 
   // ปวช.3/1
   courseStmt.run('cs-vc3-mon-am', '21910-2017', 'การพัฒนาโปรแกรมบนอุปกรณ์พกพาเบื้องต้น', 'grp-vc3', 'user-t-atthamed', 'ห้องคอม 1', 1, '08:00', '12:00');
   courseStmt.run('cs-vc3-tue-am', '21910-2019', 'การติดตั้งและงานบริการคอมพิวเตอร์', 'grp-vc3', 'user-t-rattanawadee', 'ห้องคอม 1', 2, '08:00', '12:00');
+  courseStmt.run('cs-vc3-wed-pm', '21910-2020', 'การตลาดดิจิทัลและสื่อสังคมออนไลน์', 'grp-vc3', 'user-t-arunee', 'ห้องคอม 3', 3, '13:00', '17:00');
+  courseStmt.run('cs-vc3-thu-pm', '21910-2021', 'อินเทอร์เน็ตของสรรพสิ่งเบื้องต้น (IoT)', 'grp-vc3', 'user-t-thanaphisit', 'ห้องคอม 2', 4, '13:00', '17:00');
+  courseStmt.run('cs-vc3-fri-am', '21910-8501', 'โครงงานเทคโนโลยีธุรกิจดิจิทัล', 'grp-vc3', 'user-head-pattana', 'ห้องปฏิบัติการ อวท.', 5, '08:00', '12:00');
+
+  // ปวส.1/1
+  courseStmt.run('cs-hvc1-mon-am', '31910-1001', 'ระบบเครือข่ายและความปลอดภัยไซเบอร์', 'grp-hvc1', 'user-head-pattana', 'ห้องคอม 4', 1, '08:00', '12:00');
+  courseStmt.run('cs-hvc1-tue-pm', '31910-1002', 'การเขียนโปรแกรมเชิงวัตถุ (OOP)', 'grp-hvc1', 'user-t-atthamed', 'ห้องปฏิบัติการ อวท.', 2, '13:00', '17:00');
+  courseStmt.run('cs-hvc1-wed-pm', '31910-1004', 'การออกแบบส่วนต่อประสานผู้ใช้ (UI/UX)', 'grp-hvc1', 'user-t-arunee', 'ห้องคอม 3', 3, '13:00', '17:00');
+  courseStmt.run('cs-hvc1-thu-am', '31910-1005', 'การจัดการระบบฐานข้อมูลองค์กร', 'grp-hvc1', 'user-t-rattanawadee', 'ห้องคอม 1', 4, '08:00', '12:00');
+  courseStmt.run('cs-hvc1-fri-am', '31910-1006', 'คลาวด์คอมพิวติ้งเพื่องานธุรกิจ', 'grp-hvc1', 'user-t-thanaphisit', 'ห้องคอม 2', 5, '08:00', '12:00');
+
+  // ปวส.2/1
+  courseStmt.run('cs-hvc2-mon-pm', '31910-8501', 'โครงงานเทคโนโลยีธุรกิจดิจิทัล', 'grp-hvc2', 'user-t-atthamed', 'ห้องปฏิบัติการ อวท.', 1, '13:00', '17:00');
+  courseStmt.run('cs-hvc2-tue-am', '31910-2017', 'เทคโนโลยีความจริงเสริม', 'grp-hvc2', 'user-t-thanaphisit', 'ห้องคอม 2', 2, '08:00', '12:00');
+  courseStmt.run('cs-hvc2-wed-am', '31910-1003', 'การวิเคราะห์ข้อมูล', 'grp-hvc2', 'user-t-atthamed', 'ห้องปฏิบัติการ อวท.', 3, '08:00', '12:00');
+  courseStmt.run('cs-hvc2-thu-pm', '31910-2023', 'การบำรุงรักษาคอมพิวเตอร์และอุปกรณ์พกพา', 'grp-hvc2', 'user-head-pattana', 'ห้องคอม 4', 4, '13:00', '17:00');
+  courseStmt.run('cs-hvc2-fri-pm', '31910-2018', 'การผลิตสื่อมัลติมีเดียสำหรับธุรกิจดิจิทัล', 'grp-hvc2', 'user-t-arunee', 'ห้องคอม 3', 5, '13:00', '17:00');
 
   // 5. Face Embeddings (Demo Embeddings)
   const faceStmt = db.prepare(`
