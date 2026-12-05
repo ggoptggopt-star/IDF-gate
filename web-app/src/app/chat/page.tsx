@@ -2532,13 +2532,20 @@ function ChatContent() {
 
                           <div className="grid grid-cols-5 gap-1 relative z-10">
                             {[
-                              { step: 1, title: 'ครูผู้สอน', name: getUserDisplayName(m.requestCard!.step1_approver_name || 'คุณอรรถเมธ ตะโกนา') },
-                              { step: 2, title: 'ครูที่ปรึกษา', name: getUserDisplayName(m.requestCard!.step2_approver_name || 'คุณธนพิสิษฐ์ ทาพา') },
+                              {
+                                step: 1,
+                                title: 'ครูผู้สอน',
+                                name: !m.requestCard!.step1_teacher_id && m.requestCard!.step1_status === 'approved'
+                                  ? 'ไม่มีครูผู้สอน'
+                                  : getUserDisplayName(m.requestCard!.step1_approver_name || 'คุณครูประจำวิชา'),
+                              },
+                              { step: 2, title: 'ครูที่ปรึกษา', name: getUserDisplayName(m.requestCard!.step2_approver_name || 'คุณครูที่ปรึกษา') },
                               { step: 3, title: 'หัวหน้าแผนก', name: getUserDisplayName(m.requestCard!.step3_approver_name || 'คุณพัฒนา กลมพันธ์') },
                               { step: 4, title: 'งานปกครอง', name: getUserDisplayName(m.requestCard!.step4_approver_name || 'คุณเจ้าหน้าที่งานปกครอง') },
                               { step: 5, title: 'รอง ผอ.', name: getUserDisplayName(m.requestCard!.step5_approver_name || 'คุณชัยยศ มีสวัสดิ์') },
                             ].map((st) => {
-                              const isDone = m.requestCard!.overall_status === 'approved' || st.step < m.requestCard!.current_step;
+                              const isAutoSkipped = st.step === 1 && !m.requestCard!.step1_teacher_id && m.requestCard!.step1_status === 'approved';
+                              const isDone = !isAutoSkipped && (m.requestCard!.overall_status === 'approved' || st.step < m.requestCard!.current_step);
                               const isCurrent = m.requestCard!.overall_status === 'pending' && st.step === m.requestCard!.current_step;
                               const isRejected = m.requestCard!.overall_status === 'rejected' && st.step === m.requestCard!.current_step;
 
@@ -2546,7 +2553,9 @@ function ChatContent() {
                                 <div key={st.step} className="flex flex-col items-center text-center">
                                   <div
                                     className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-all shadow-sm ${
-                                      isDone
+                                      isAutoSkipped
+                                        ? 'bg-sky-400/90 text-slate-900 ring-2 ring-sky-200'
+                                        : isDone
                                         ? 'bg-emerald-500 text-white ring-2 ring-emerald-300'
                                         : isCurrent
                                         ? 'bg-amber-400 text-amber-950 ring-4 ring-amber-300/40 animate-pulse font-extrabold scale-110'
@@ -2555,16 +2564,18 @@ function ChatContent() {
                                         : 'bg-white/20 text-white/60 border border-white/20'
                                     }`}
                                   >
-                                    {isDone ? '✓' : isRejected ? '✕' : isCurrent ? '⏳' : st.step}
+                                    {isAutoSkipped ? '⏭' : isDone ? '✓' : isRejected ? '✕' : isCurrent ? '⏳' : st.step}
                                   </div>
-                                  <span className={`text-[10px] mt-1.5 font-bold leading-tight ${isCurrent ? 'text-amber-200' : isDone ? 'text-emerald-200' : 'text-white/70'}`}>
+                                  <span className={`text-[10px] mt-1.5 font-bold leading-tight ${isCurrent ? 'text-amber-200' : isAutoSkipped ? 'text-sky-200' : isDone ? 'text-emerald-200' : 'text-white/70'}`}>
                                     {st.title}
                                   </span>
                                   <span className="text-[9px] text-white/70 truncate max-w-[62px] leading-tight mt-0.5" title={st.name}>
                                     {st.name}
                                   </span>
                                   <span className="text-[8px] mt-0.5 font-medium">
-                                    {isDone ? (
+                                    {isAutoSkipped ? (
+                                      <span className="text-sky-200 font-bold">ข้ามขั้น 1</span>
+                                    ) : isDone ? (
                                       <span className="text-emerald-300 font-bold">ผ่านแล้ว</span>
                                     ) : isCurrent ? (
                                       <span className="text-amber-300 font-bold">รอพิจารณา</span>
