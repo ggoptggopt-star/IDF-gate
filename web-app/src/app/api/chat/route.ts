@@ -378,6 +378,9 @@ export async function POST(req: NextRequest) {
         : `อยู่ในขั้นที่ ${activeReq.current_step}/5: กำลังรอ ${curApprover} (${stepNames[activeReq.current_step] || 'เจ้าหน้าที่'}) พิจารณา`;
 
       const getStepLine = (st: number, title: string, name: string) => {
+        if (st === 1 && !activeReq.step1_teacher_id && activeReq.step1_status === 'approved') {
+          return `1. ⏭️ ${title} — ข้ามอัตโนมัติ (ไม่มีคาบเรียนที่มีครูผู้สอน)`;
+        }
         if (activeReq.overall_status === 'approved' || st < activeReq.current_step) {
           return `${st}. ✓ ${title} (${name}) — อนุมัติแล้ว`;
         }
@@ -1055,28 +1058,41 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       const nextSeq = (countRow ? countRow.count : 0) + 102;
       const requestCode = `#GP-2569-${String(nextSeq).padStart(3, '0')}`;
       const newId = `req-${Date.now()}`;
+      const nowSql = new Date().toISOString().replace('T', ' ').substring(0, 19);
+
+      // Auto-skip Step 1 if there is no teacher-led class overlapping the leave window
+      const skipStep1 = !matchedCourse || !matchedCourse.teacher_id;
+      const initialStep = skipStep1 ? 2 : 1;
+      const step1TeacherId = skipStep1 ? null : matchedCourse.teacher_id;
+      const step1Status = skipStep1 ? 'approved' : 'pending';
+      const step1Remark = skipStep1 ? 'ไม่มีคาบเรียนที่มีครูผู้สอน (ข้ามขั้นที่ 1 อัตโนมัติ)' : null;
+      const step1ActedAt = skipStep1 ? nowSql : null;
+      const step2AdvisorId = student?.advisor_teacher_id || 'user-t-atthamed';
 
       execute(`
         INSERT INTO leave_requests (
           id, request_code, student_id, course_id, category, reason, destination_name, destination_lat, destination_lng, attachment_path,
           leave_date, allowed_start_time, allowed_end_time, current_step, overall_status,
           is_return_required, trip_stage,
-          step1_teacher_id, step2_advisor_id, step3_dept_head_id, step4_discipline_id, step5_deputy_id
+          step1_teacher_id, step1_status, step1_remark, step1_acted_at,
+          step2_advisor_id, step3_dept_head_id, step4_discipline_id, step5_deputy_id
         ) VALUES (
           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, 1, 'pending',
+          ?, ?, ?, ?, 'pending',
           ?, 'not_started',
-          ?, ?, ?, ?, ?
+          ?, ?, ?, ?,
+          ?, ?, ?, ?
         )
       `,
-        newId, requestCode, student_id, matchedCourse?.id || null,
+        newId, requestCode, student_id, skipStep1 ? null : matchedCourse.id,
         finalSlots.category || 'personal', finalSlots.reason || 'ธุระส่วนตัวจำเป็น',
         finalSlots.destination_name, finalSlots.destination_lat || 14.109127, finalSlots.destination_lng || 101.062441,
         finalSlots.attachment_path || null,
         actualLeaveDate, finalSlots.allowed_start_time, finalSlots.allowed_end_time,
+        initialStep,
         finalSlots.is_return_required !== undefined ? finalSlots.is_return_required : 1,
-        matchedCourse?.teacher_id || student?.advisor_teacher_id || 'user-t-atthamed',
-        student?.advisor_teacher_id || 'user-t-thanaphisit',
+        step1TeacherId, step1Status, step1Remark, step1ActedAt,
+        step2AdvisorId,
         student?.head_teacher_id || 'user-head-pattana',
         'user-discipline-01',
         'user-deputy-chaiyot'
@@ -1102,8 +1118,8 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
         WHERE lr.id = ?
       `, newId)) || null;
 
-      const s1Name = formatApproverName(createdRequest?.step1_approver_name || matchedCourse?.teacher_name, 'คุณอรรถเมธ ตะโกนา');
-      const s2Name = formatApproverName(createdRequest?.step2_approver_name, 'คุณธนพิสิษฐ์ ทาพา');
+      const s1Name = formatApproverName(createdRequest?.step1_approver_name || matchedCourse?.teacher_name, 'คุณครูประจำวิชา');
+      const s2Name = formatApproverName(createdRequest?.step2_approver_name, 'คุณครูที่ปรึกษา');
       const s3Name = formatApproverName(createdRequest?.step3_approver_name, 'คุณพัฒนา กลมพันธ์');
       const s4Name = formatApproverName(createdRequest?.step4_approver_name, 'คุณเจ้าหน้าที่งานปกครอง');
       const s5Name = formatApproverName(createdRequest?.step5_approver_name, 'คุณชัยยศ มีสวัสดิ์');
@@ -1111,39 +1127,57 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       const isReturn = finalSlots.is_return_required !== 0 && finalSlots.allowed_end_time !== 'ไม่กลับ';
       const returnDesc = isReturn ? `ต้องกลับเข้าวิทยาลัยภายใน ${finalSlots.allowed_end_time} น.` : 'กลับบ้านเลย (ไม่กลับเข้าวิทยาลัย)';
 
+      const courseDesc = skipStep1
+        ? 'ไม่มีคาบเรียนที่มีครูผู้สอน (คาบว่าง/เรียนรู้ด้วยตัวเอง)'
+        : `'${matchedCourse.course_name}'`;
+
+      const statusBlock = skipStep1
+        ? `👉 ขณะนี้อยู่ใน [ขั้นที่ 2/5: ครูที่ปรึกษา] (ข้ามขั้นที่ 1 อัตโนมัติเนื่องจากไม่มีครูประจำวิชาสอน)\nกำลังรอ ${s2Name} พิจารณาอนุมัติคำร้องครับ`
+        : `👉 ขณะนี้อยู่ใน [ขั้นที่ 1/5: ครูผู้สอนประจำวิชา]\nกำลังรอ ${s1Name} พิจารณาอนุมัติคำร้องครับ`;
+
+      const step1Line = skipStep1
+        ? `1. ⏭️ ครูผู้สอนประจำวิชา — ข้ามอัตโนมัติ (ไม่มีคาบเรียนที่มีครูสอน)`
+        : `1. ⏳ ครูผู้สอนประจำวิชา (${s1Name}) — กำลังรอพิจารณา`;
+      const step2Line = skipStep1
+        ? `2. ⏳ ครูที่ปรึกษา (${s2Name}) — กำลังรอพิจารณา`
+        : `2. ⚪ ครูที่ปรึกษา (${s2Name}) — รอคิว`;
+
       aiResult.replyMessage = `🎉 ยื่นคำร้องขออนุญาตออกนอกวิทยาลัยสำเร็จเรียบร้อยครับ!
 
 📋 รายละเอียดคำร้อง:
 • รหัสคำร้อง: ${requestCode}
-• ผู้ขออนุญาต: ${student?.full_name || 'นายอัครชา เปมะวิภาต'} (ชั้น ${createdRequest?.group_code || 'ปวส.2/1'})
+• ผู้ขออนุญาต: ${student?.full_name || 'นักศึกษา'} (ชั้น ${createdRequest?.group_code || studentGroupInfo.group_code || '-'})
 • วัตถุประสงค์/เหตุผล: ${finalSlots.reason || 'ธุระส่วนตัวจำเป็น'}
 • จุดหมายปลายทาง: ${finalSlots.destination_name}
 • วันที่ขอออก: ${finalSlots.leave_date_text || actualLeaveDate}
 • กำหนดเวลา: ออก ${finalSlots.allowed_start_time} น. • ${returnDesc}
-• คาบเรียนที่ขอออก: '${matchedCourse?.course_name || 'วิชาเรียนปกติ'}'
+• คาบเรียนที่ขอออก: ${courseDesc}
 • หลักฐานประกอบ: ${finalSlots.attachment_path ? 'แนบภาพหลักฐานเรียบร้อย ✓' : 'ไม่มีหลักฐานแนบ'}
 
 ⏳ สถานะการพิจารณา:
-👉 ขณะนี้อยู่ใน [ขั้นที่ 1/5: ครูผู้สอนประจำวิชา]
-กำลังรอ ${s1Name} พิจารณาอนุมัติคำร้องครับ
+${statusBlock}
 
 📌 สายพานการพิจารณา 5 ขั้นตอน (Approval Pipeline):
-1. ⏳ ครูผู้สอนประจำวิชา (${s1Name}) — กำลังรอพิจารณา
-2. ⚪ ครูที่ปรึกษา (${s2Name}) — รอคิว
+${step1Line}
+${step2Line}
 3. ⚪ หัวหน้าแผนกวิชา (${s3Name}) — รอคิว
 4. ⚪ เจ้าหน้าที่งานปกครอง (${s4Name}) — รอคิว
 5. ⚪ รองผู้อำนวยการ (${s5Name}) — รอคิว
 
 💡 เมื่อผ่านการอนุมัติครบทั้ง 5 ขั้นตอนแล้ว ระบบจะส่งการแจ้งเตือนทันที และสามารถเดินไปสแกนใบหน้าที่กล้อง AI ซุ้มประตู 1 เพื่อเปิดไม้กั้นได้เลยครับ`;
 
-      // Background push notification to Teacher Step 1 (works when browser is closed)
-      const targetTeacherId = matchedCourse?.teacher_id || 'user-t-atthamed';
-      sendPushToUsers([targetTeacherId], {
-        title: `🔔 มีคำร้องขอออกใหม่: ${student?.full_name || 'นักศึกษา'}`,
-        body: `${finalSlots.reason || 'ธุระจำเป็น'} • ${finalSlots.destination_name} (รออนุมัติขั้นที่ 1)`,
-        url: '/chat',
-        tag: `req-${newId}-step-1`,
-      }).catch(() => {});
+      // Background push notification directly to active approver (Step 2 Advisor if Step 1 skipped, else Step 1 Teacher)
+      const firstApproverId = skipStep1 ? step2AdvisorId : step1TeacherId;
+      if (firstApproverId) {
+        sendPushToUsers([firstApproverId], {
+          title: `🔔 มีคำร้องขอออกใหม่: ${student?.full_name || 'นักศึกษา'}`,
+          body: skipStep1
+            ? `${finalSlots.reason || 'ธุระจำเป็น'} • ${finalSlots.destination_name} (รออนุมัติขั้นที่ 2 ครูที่ปรึกษา • ข้ามขั้นที่ 1 อัตโนมัติ)`
+            : `${finalSlots.reason || 'ธุระจำเป็น'} • ${finalSlots.destination_name} (รออนุมัติขั้นที่ 1)`,
+          url: '/chat',
+          tag: `req-${newId}-step-${initialStep}`,
+        }).catch(() => {});
+      }
       }
     }
 

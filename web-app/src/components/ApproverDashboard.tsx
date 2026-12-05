@@ -464,7 +464,8 @@ export default function ApproverDashboard() {
                       { step: 4, name: '4.ปกครอง', status: r.step4_status },
                       { step: 5, name: '5.รอง ผอ.', status: r.step5_status },
                     ].map((s) => {
-                      const isStepApproved = s.status === 'approved';
+                      const isStep1AutoSkipped = s.step === 1 && !r.step1_teacher_id && s.status === 'approved';
+                      const isStepApproved = s.status === 'approved' && !isStep1AutoSkipped;
                       const isStepRejected = s.status === 'rejected';
                       const isCurrent = r.current_step === s.step && r.overall_status === 'pending';
 
@@ -472,7 +473,9 @@ export default function ApproverDashboard() {
                         <div
                           key={s.step}
                           className={`p-1.5 rounded-xl border text-[10px] ${
-                            isStepApproved
+                            isStep1AutoSkipped
+                              ? 'bg-sky-50 border-sky-200 text-sky-700 font-semibold'
+                              : isStepApproved
                               ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-bold'
                               : isStepRejected
                               ? 'bg-rose-50 border-rose-300 text-rose-700 font-bold'
@@ -483,7 +486,7 @@ export default function ApproverDashboard() {
                         >
                           <p className="truncate">{s.name}</p>
                           <p className="mt-0.5 text-[9px]">
-                            {isStepApproved ? '✓ อนุมัติ' : isStepRejected ? '✕ ไม่อนุมัติ' : isCurrent ? 'รอพิจารณา' : '-'}
+                            {isStep1AutoSkipped ? 'ข้ามขั้น 1' : isStepApproved ? '✓ อนุมัติ' : isStepRejected ? '✕ ไม่อนุมัติ' : isCurrent ? 'รอพิจารณา' : '-'}
                           </p>
                         </div>
                       );

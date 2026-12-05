@@ -29,11 +29,15 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'คำร้องนี้ถูกยกเลิกไปแล้วครับ' }, { status: 400 });
     }
 
-    if (request.overall_status !== 'pending' || request.current_step !== 1) {
+    const isBeforeFirstHumanReview =
+      request.current_step === 1 ||
+      (request.current_step === 2 && !request.step1_teacher_id);
+
+    if (request.overall_status !== 'pending' || !isBeforeFirstHumanReview) {
       return NextResponse.json(
         {
           success: false,
-          error: 'ไม่สามารถยกเลิกคำร้องได้ เนื่องจากครูผู้สอนได้ดำเนินการพิจารณาในขั้นที่ 1 ไปแล้วครับ',
+          error: 'ไม่สามารถยกเลิกคำร้องได้ เนื่องจากผู้อนุมัติได้ดำเนินการพิจารณาไปแล้วครับ',
         },
         { status: 400 }
       );

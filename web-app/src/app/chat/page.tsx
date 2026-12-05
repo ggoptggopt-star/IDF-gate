@@ -2808,7 +2808,9 @@ function ChatContent() {
                                 <div className="bg-white/10 rounded-xl p-2.5 text-center text-xs text-blue-100">
                                   <span>กำลังรอการพิจารณา (ขั้นที่ {m.requestCard.current_step}/5: {getRoleTitleForStep(m.requestCard.current_step)})</span>
                                 </div>
-                                {m.requestCard.overall_status === 'pending' && m.requestCard.current_step === 1 && (
+                                {m.requestCard.overall_status === 'pending' &&
+                                  (m.requestCard.current_step === 1 ||
+                                    (m.requestCard.current_step === 2 && !m.requestCard.step1_teacher_id)) && (
                                   <div className="flex justify-end">
                                     <button
                                       type="button"

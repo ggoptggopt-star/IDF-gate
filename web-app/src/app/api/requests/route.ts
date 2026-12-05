@@ -140,23 +140,34 @@ export async function POST(req: NextRequest) {
       ? (is_return_required ? 1 : 0) 
       : (endTimeStr.includes('ไม่กลับ') ? 0 : 1);
 
+    const nowSql = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const skipStep1 = !validCourseId;
+    const initialStep = skipStep1 ? 2 : 1;
+    const finalStep1TeacherId = skipStep1 ? null : step1TeacherId;
+    const step1Status = skipStep1 ? 'approved' : 'pending';
+    const step1Remark = skipStep1 ? 'ไม่มีคาบเรียนที่มีครูผู้สอน (ข้ามขั้นที่ 1 อัตโนมัติ)' : null;
+    const step1ActedAt = skipStep1 ? nowSql : null;
+
     execute(`
       INSERT INTO leave_requests (
         id, request_code, student_id, course_id, category, reason, destination_name, destination_lat, destination_lng, attachment_path,
         leave_date, allowed_start_time, allowed_end_time, current_step, overall_status,
-        step1_teacher_id, step2_advisor_id, step3_dept_head_id, step4_discipline_id, step5_deputy_id,
+        step1_teacher_id, step1_status, step1_remark, step1_acted_at,
+        step2_advisor_id, step3_dept_head_id, step4_discipline_id, step5_deputy_id,
         is_return_required, trip_stage
       ) VALUES (
         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, 1, 'pending',
-        ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, 'pending',
+        ?, ?, ?, ?,
+        ?, ?, ?, ?,
         ?, 'not_started'
       )
     `,
       newId, requestCode, student_id, validCourseId, category || 'personal', reason,
       destination_name || 'นอกสถานศึกษา', destination_lat || 14.1350, destination_lng || 100.9920, attachment_path || null,
-      todayStr, startTimeStr, endTimeStr,
-      step1TeacherId, step2AdvisorId, step3DeptHeadId, step4DisciplineId, step5DeputyId,
+      todayStr, startTimeStr, endTimeStr, initialStep,
+      finalStep1TeacherId, step1Status, step1Remark, step1ActedAt,
+      step2AdvisorId, step3DeptHeadId, step4DisciplineId, step5DeputyId,
       isReturnRequired
     );
 
@@ -184,10 +195,13 @@ export async function POST(req: NextRequest) {
       WHERE lr.id = ?
     `, newId);
 
-    if (step1TeacherId) {
-      sendPushToUsers([step1TeacherId], {
+    const notifyTargetId = skipStep1 ? step2AdvisorId : finalStep1TeacherId;
+    if (notifyTargetId) {
+      sendPushToUsers([notifyTargetId], {
         title: `🔔 มีคำร้องขอออกใหม่: ${student.full_name}`,
-        body: `${reason} • ${destination_name || 'นอกสถานศึกษา'} (รออนุมัติขั้นที่ 1)`,
+        body: skipStep1
+          ? `${reason} • ${destination_name || 'นอกสถานศึกษา'} (รออนุมัติขั้นที่ 2 ครูที่ปรึกษา • ข้ามขั้นที่ 1 อัตโนมัติ)`
+          : `${reason} • ${destination_name || 'นอกสถานศึกษา'} (รออนุมัติขั้นที่ 1)`,
         url: '/chat',
         tag: `req-${newId}-step-1`,
       }).catch(() => {});
