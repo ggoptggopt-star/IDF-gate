@@ -480,31 +480,8 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5)}`;
       }
     }
 
-    // Read and prepare image for Gemini Multimodal Vision if attachment is provided
-    let imagePart: { inlineData: { mimeType: string; data: string } } | null = null;
-    if (attachment_url) {
-      try {
-        const cleanUrl = attachment_url.split('?')[0].replace(/^\//, '');
-        const localFilePath = path.join(process.cwd(), 'public', cleanUrl);
-        if (fs.existsSync(localFilePath)) {
-          const fileBuffer = fs.readFileSync(localFilePath);
-          const ext = path.extname(localFilePath).toLowerCase();
-          let mimeType = 'image/jpeg';
-          if (ext === '.png') mimeType = 'image/png';
-          else if (ext === '.webp') mimeType = 'image/webp';
-          else if (ext === '.gif') mimeType = 'image/gif';
-
-          imagePart = {
-            inlineData: {
-              mimeType,
-              data: fileBuffer.toString('base64'),
-            },
-          };
-        }
-      } catch (readErr) {
-        console.warn('Error reading attachment for Gemini vision:', readErr);
-      }
-    }
+    // No AI Vision rejection: pass uploaded attachments directly to the teacher for human review
+    const imagePart: { inlineData: { mimeType: string; data: string } } | null = null;
 
     let aiResult: {
       intent: 'greeting' | 'question' | 'leave_request';
@@ -517,8 +494,26 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5)}`;
 
     let usedModel: string | null = null;
 
-    // 1. Try Google Gemini API if key is available
-    if (activeApiKey) {
+    // Fast-path: If student attached an image and all main slots are ready, submit immediately for teacher review
+    if (
+      attachment_url &&
+      slots.destination_name &&
+      slots.allowed_start_time &&
+      slots.allowed_end_time
+    ) {
+      slots.attachment_path = attachment_url;
+      aiResult = {
+        intent: 'leave_request',
+        replyMessage: 'รับรูปหลักฐานเรียบร้อยครับ กำลังส่งคำร้องพร้อมรูปแนบให้อาจารย์ตรวจสอบโดยตรงครับ',
+        slots,
+        missing_slots: [],
+        ask_attachment_now: false,
+        is_complete: true,
+      };
+    }
+
+    // 1. Try Google Gemini API if key is available and not already handled by fast-path
+    if (!aiResult && activeApiKey) {
       const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
       const ai = new GoogleGenAI({ apiKey: activeApiKey });
 
@@ -549,16 +544,13 @@ ${history && history.length > 0 ? history.map((h: any) => `${h.role === 'user' ?
 - เวลาที่ขอออกได้: ช่วงพักเที่ยง 12:00 - 13:00 น., ช่วงเวลาว่างที่ไม่มีคาบเรียน หรือมีธุระจำเป็น/พบแพทย์ (เช่น ออก 12:00 กลับ 14:00 หรือไม่กลับบ้านเลย), และหลัง 17:00 น.
 
 ข้อความล่าสุดจากนักศึกษา: "${text}"
-รูปภาพแนบที่ส่งมา: ${attachment_url ? `มีรูปภาพแนบมา (${attachment_url}) ตรวจสอบรูปภาพด้วยสายตา Vision และ OCR ตามกฎข้อ 7` : 'ไม่มี'}
+รูปภาพแนบที่ส่งมา: ${attachment_url ? `มีรูปภาพแนบมา (${attachment_url}) — ให้ยอมรับและบันทึก slots.attachment_path = "${attachment_url}" ทันทีเพื่อส่งให้อาจารย์ตรวจสอบเอง ห้ามปฏิเสธภาพ` : 'ไม่มี'}
 ผู้ใช้กดข้ามเอกสาร (skip): ${skip_attachment ? 'ใช่ (ไม่ต้องการแนบเอกสาร)' : 'ไม่ใช่'}
 Slots ที่บันทึกไว้ก่อนหน้า: ${JSON.stringify(slots)}
 
-แนวทางการตอบและการตรวจสอบหลักฐาน:
-1. หากมีรูปภาพแนบมา (Multimodal Vision Inspection):
-   - ตรวจดูรูปภาพอย่างละเอียด:
-     * หากเป็น ใบนัดแพทย์, ใบรับรองแพทย์, ใบเสร็จค่ายา, ซองยา: ถือเป็น "หลักฐานถูกต้อง (หมวดการแพทย์ medical)" ให้อ่านสรุปชื่อสถานพยาบาล วันที่นัด เวลานัด ลงใน replyMessage และบันทึก slots.attachment_path = "${attachment_url || ''}"
-     * หากเป็น ภาพถ่ายหน้าจอแชทผู้ปกครอง (LINE/Messenger): ให้อ่านข้อความว่าผู้ปกครอง (พ่อ, แม่, ผู้ปกครอง) สั่งหรืออนุญาตให้กลับบ้าน/ไปทำธุระจริง (ไม่ใช่แชทเพื่อนเล่น) ถือเป็น "หลักฐานถูกต้อง (หมวดธุระส่วนตัว personal หรือ parent_pickup)" สรุปใน replyMessage และบันทึก slots.attachment_path = "${attachment_url || ''}"
-     * หากเป็น ภาพที่ไม่ใช่หลักฐานการลา (ภาพเซลฟี่, ภาพวิว, รูปสัตว์, มีม, อาหาร, ภาพที่ไม่มีข้อความหลักฐาน): ถือเป็น "หลักฐานไม่ถูกต้อง (invalid)" ต้องปฏิเสธอย่างสุภาพทันที โดยกำหนด slots.attachment_path = null, ask_attachment_now = true และใน replyMessage แจ้งเตือน: "⚠️ น้องเกต AI ตรวจพบว่าภาพที่แนบมาอาจไม่ใช่เอกสารหลักฐานการลา (ไม่พบข้อมูลใบนัดแพทย์หรือแชทจากผู้ปกครอง) กรุณาแนบภาพหลักฐานใหม่อีกครั้ง หรือหากไม่มีเอกสารแนบ สามารถกดปุ่ม 'ไม่มีเอกสารแนบ' ด้านล่างเพื่อให้คุณครูประจำวิชาพิจารณาตามดุลยพินิจได้ครับ"
+แนวทางการตอบและการรับหลักฐาน:
+1. หากมีรูปภาพแนบมา:
+   - ห้ามปฏิเสธหรือตัดสินรูปภาพเอง ให้ยอมรับรูปภาพแนบและบันทึก slots.attachment_path = "${attachment_url || ''}" ทันที เพื่อส่งต่อให้อาจารย์เป็นผู้ตรวจสอบเองในแชทอาจารย์
 2. หากนักศึกษาถามคำถามทั่วไป (เช่น วันนี้วันอะไร, กี่โมงแล้ว, เวลาเท่าไหร่, ระบบคืออะไร, อนุมัติกี่ขั้นตอน, ไม้กั้นทำงานยังไง, ข้อมูลวิทยาลัย):
    - ให้ตอบคำถามนั้นตรงๆ ให้ชัดเจน สุภาพ และจบในตัวเองอย่างเป็นธรรมชาติ
    - *** กฎสำคัญมาก: ห้ามชวนทำเรื่องขอออกวิทยาลัยเด็ดขาด! ห้ามพิมพ์ประโยคห้อยท้าย เช่น "ต้องการขออนุญาตออกนอกสถานศึกษาใช่ไหมครับ" หรือ "หากต้องการทำเรื่องขออนุญาต..." ***
@@ -577,7 +569,7 @@ Slots ที่บันทึกไว้ก่อนหน้า: ${JSON.strin
    - "ขอไปพบแพทย์ตามนัด": ห้ามเดาชื่อโรงพยาบาลเองเด็ดขาด! ให้ถามชื่อสถานพยาบาล หรือบอกให้ถ่ายรูปส่งใบนัดแพทย์มาให้ AI อ่าน
    - "ผู้ปกครองมารับกลับบ้านก่อนเวลา": ห้ามคิดแทนว่าไม่กลับเด็ดขาด! ต้องถามนักเรียนเสมอว่ากลับหรือไม่กลับ และถามเวลาออก พร้อมขอรูปแชทผู้ปกครอง
    - "เช็คสถานะคำร้องล่าสุดของฉัน" หรือถามสถานะคำร้อง / ถึงขั้นตอนไหน / สรุปรายละเอียดคำร้อง: ให้นำข้อมูลคำร้องล่าสุด (#GP-...) มารายงานสรุปรายละเอียดให้ครบถ้วน ทั้งรหัสคำร้อง, จุดหมาย, เหตุผล, เวลาออก-กลับ, สถานะปัจจุบัน และแสดงสายพาน 5 ขั้นตอน (ครูผู้สอน, ครูที่ปรึกษา, หัวหน้าแผนก, งานปกครอง, รอง ผอ.) พร้อมบอกชื่อครูผู้พิจารณาในขั้นปัจจุบันให้ชัดเจน
-   - "วิธีสแกนใบหน้าเปิดไม้กั้นประตู": อธิบายขั้นตอนการสแกนใบหน้า 468 จุด ที่ซุ้มประตู 1 อย่างถูกต้อง
+   - "วิธีสแกนใบหน้าเปิดไม้กั้นประตู": อธิบายขั้นตอนการสแกนใบหน้า 68 จุด (เวกเตอร์ 128 มิติ) ที่ซุ้มประตู 1 อย่างถูกต้อง
 `;
 
       for (const modelName of candidateModels) {
