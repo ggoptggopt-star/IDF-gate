@@ -152,11 +152,13 @@ export async function POST(req: NextRequest) {
     const step4DisciplineId = 'user-discipline-01';
     const step5DeputyId = 'user-deputy-chaiyot';
 
-    // Generate request code e.g. #GP-2569-090
-    const countRow = queryOne(`SELECT COUNT(*) as count FROM leave_requests`);
-    const nextSeq = (countRow ? countRow.count : 0) + 85;
+    // Generate strictly unique next request code e.g. #GP-2569-121
+    const maxRow = queryOne<{ max_seq: number | null }>(
+      `SELECT MAX(CAST(SUBSTR(request_code, INSTR(request_code, '-2569-') + 6) AS INTEGER)) as max_seq FROM leave_requests WHERE request_code LIKE '#GP-2569-%'`
+    );
+    const nextSeq = Math.max(100, Number(maxRow?.max_seq || 0)) + 1;
     const requestCode = `#GP-2569-${String(nextSeq).padStart(3, '0')}`;
-    const newId = `req-${Date.now()}`;
+    const newId = `req-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
     const todayStr = leave_date || new Date().toISOString().split('T')[0];
     const startTimeStr = allowed_start_time || '12:30';

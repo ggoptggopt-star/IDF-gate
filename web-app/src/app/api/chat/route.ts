@@ -1077,10 +1077,12 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       );
       const matchedCourse = routing.matchedCourse;
 
-      const countRow = queryOne(`SELECT COUNT(*) as count FROM leave_requests`);
-      const nextSeq = (countRow ? countRow.count : 0) + 102;
+      const maxRow = queryOne<{ max_seq: number | null }>(
+        `SELECT MAX(CAST(SUBSTR(request_code, INSTR(request_code, '-2569-') + 6) AS INTEGER)) as max_seq FROM leave_requests WHERE request_code LIKE '#GP-2569-%'`
+      );
+      const nextSeq = Math.max(100, Number(maxRow?.max_seq || 0)) + 1;
       const requestCode = `#GP-2569-${String(nextSeq).padStart(3, '0')}`;
-      const newId = `req-${Date.now()}`;
+      const newId = `req-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const nowSql = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
       // Auto-skip Step 1 if lunch break (12:00-13:00) or no teacher-led class overlaps
