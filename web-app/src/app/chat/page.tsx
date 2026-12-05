@@ -454,10 +454,22 @@ function ChatContent() {
     }
   }, [currentUserId]);
 
-  // One-time client-side purge of legacy mock messages in browser's localStorage
+  // One-time client-side purge of chat history & slots in browser's localStorage
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
+      if (localStorage.getItem('sgp_chat_full_reset_v21') !== 'true') {
+        Object.keys(localStorage).forEach((key) => {
+          if (
+            key.startsWith('sgp_chat_history_') ||
+            key.startsWith('sgp_chat_slots_') ||
+            key.startsWith('sgp_last_greet_date_')
+          ) {
+            localStorage.removeItem(key);
+          }
+        });
+        localStorage.setItem('sgp_chat_full_reset_v21', 'true');
+      }
       if (localStorage.getItem('sgp_chat_clean_v20') !== 'true') {
         Object.keys(localStorage).forEach((key) => {
           if (key.startsWith('sgp_chat_history_')) {
@@ -2346,18 +2358,6 @@ function ChatContent() {
           </div>
 
           <div className="flex items-center gap-2">
-            {!isApprover && (
-              <button
-                type="button"
-                onClick={handleResetChat}
-                className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-slate-200 hover:text-white transition-all flex items-center gap-1 text-[11px] font-medium px-2.5 cursor-pointer"
-                title="เริ่มการสนทนาใหม่ (ล้างประวัติแชท)"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">เริ่มคุยใหม่</span>
-              </button>
-            )}
-
             {isApprover && (
               <Link
                 href="/approver"
