@@ -84,6 +84,7 @@ interface ChatMapPickerProps {
   initialName?: string;
   initialStartTime?: string;
   initialEndTime?: string;
+  occupiedDates?: string[];
 }
 
 const THAI_HOURS = ['08', '09', '10', '11', '12', '13', '14', '15', '16', '17'];
@@ -160,7 +161,9 @@ function ChatMapPickerComponent({
   initialName = 'วิทยาลัยการอาชีพองครักษ์ (ป้อมประตู 1)',
   initialStartTime = '08:30',
   initialEndTime = '16:30',
+  occupiedDates = [],
 }: ChatMapPickerProps) {
+  const occupiedSet = new Set(occupiedDates);
   const [selectedLat, setSelectedLat] = useState(initialLat || OICEC_COLLEGE.lat);
   const [selectedLng, setSelectedLng] = useState(initialLng || OICEC_COLLEGE.lng);
   const [locationName, setLocationName] = useState(initialName);
@@ -741,6 +744,7 @@ function ChatMapPickerComponent({
             { label: 'มะรืนนี้', dateVal: dayAfterStr },
           ].map((item) => {
             const weekend = isWeekendDate(item.dateVal);
+            const isOccupied = occupiedSet.has(item.dateVal);
             const active = leaveDate === item.dateVal;
             const dObj = new Date(`${item.dateVal}T12:00:00`);
             const shortDay = `${dObj.getDate()} ${THAI_MONTHS_SHORT[dObj.getMonth()]}`;
@@ -753,14 +757,18 @@ function ChatMapPickerComponent({
                 className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all border flex flex-col items-center justify-center ${
                   weekend
                     ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-70'
+                    : isOccupied
+                    ? active
+                      ? 'bg-rose-600 text-white border-transparent shadow-xs cursor-pointer'
+                      : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 cursor-pointer'
                     : active
                     ? 'bg-[#0077D7] text-white border-transparent shadow-xs cursor-pointer'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300 cursor-pointer'
                 }`}
               >
                 <span>{item.label}</span>
-                <span className={`text-[9px] font-medium ${active ? 'text-blue-100' : 'text-slate-400'}`}>
-                  {weekend ? 'วันหยุด (ส.-อา.)' : shortDay}
+                <span className={`text-[9px] font-medium ${active ? 'text-blue-100' : isOccupied ? 'text-rose-600' : 'text-slate-400'}`}>
+                  {weekend ? 'วันหยุด (ส.-อา.)' : isOccupied ? `${shortDay} • มีคำร้องแล้ว` : shortDay}
                 </span>
               </button>
             );
@@ -1112,12 +1120,19 @@ function ChatMapPickerComponent({
         </div>
       </div>
 
+      {/* Occupied Date Warning Banner */}
+      {occupiedSet.has(leaveDate) && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-[11px] text-rose-800 font-semibold">
+          ⚠️ {formatThaiDateLabel(leaveDate)} มีคำร้องที่ยังไม่จบอยู่แล้ว (ขอได้วันละ 1 คำร้อง) กรุณารอให้คำร้องเดิมจบหรือยกเลิกก่อน หรือเลือกวันถัดไปที่ยังว่างครับ
+        </div>
+      )}
+
       {/* 6. Confirm Button */}
       <button
         type="button"
-        disabled={isWeekendDate(leaveDate)}
+        disabled={isWeekendDate(leaveDate) || occupiedSet.has(leaveDate)}
         onClick={() => {
-          if (isWeekendDate(leaveDate)) return;
+          if (isWeekendDate(leaveDate) || occupiedSet.has(leaveDate)) return;
           onSelect({
             name: locationName,
             lat: selectedLat,

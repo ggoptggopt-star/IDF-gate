@@ -178,6 +178,7 @@ function ChatContent() {
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [latestRequest, setLatestRequest] = useState<LeaveRequest | null>(null);
+  const [activeRequestDates, setActiveRequestDates] = useState<string[]>([]);
   const [pendingRequests, setPendingRequests] = useState<LeaveRequest[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [currentSlots, setCurrentSlots] = useState<ChatSlots>({});
@@ -977,6 +978,19 @@ function ChatContent() {
       try {
         const res = await fetch(`/api/requests?student_id=${studentId}`);
         const data = await res.json();
+        if (data.success && data.requests) {
+          const occupied = Array.from(
+            new Set(
+              (data.requests as LeaveRequest[])
+                .filter((r) => ['pending', 'approved', 'completed_exit'].includes(r.overall_status) && r.leave_date)
+                .map((r) => String(r.leave_date))
+            )
+          );
+          setActiveRequestDates((prev) =>
+            prev.length === occupied.length && prev.every((d, i) => d === occupied[i]) ? prev : occupied
+          );
+        }
+
         if (data.success && data.requests && data.requests.length > 0) {
           const fresh = data.requests[0];
           setLatestRequest(fresh);
@@ -1585,6 +1599,19 @@ function ChatContent() {
         const res = await fetch(`/api/requests?student_id=${studentId}`);
         const data = await res.json();
 
+        if (data.success && data.requests) {
+          const occupied = Array.from(
+            new Set(
+              (data.requests as LeaveRequest[])
+                .filter((r) => ['pending', 'approved', 'completed_exit'].includes(r.overall_status) && r.leave_date)
+                .map((r) => String(r.leave_date))
+            )
+          );
+          setActiveRequestDates((prev) =>
+            prev.length === occupied.length && prev.every((d, i) => d === occupied[i]) ? prev : occupied
+          );
+        }
+
         if (data.success && data.requests && data.requests.length > 0) {
           const fresh = data.requests[0];
           setLatestRequest((prev) => {
@@ -1602,7 +1629,20 @@ function ChatContent() {
         }
 
         if (isPolling) {
-          if (data.success && data.requests && data.requests.length > 0) {
+          if (data.success && data.requests) {
+          const occupied = Array.from(
+            new Set(
+              (data.requests as LeaveRequest[])
+                .filter((r) => ['pending', 'approved', 'completed_exit'].includes(r.overall_status) && r.leave_date)
+                .map((r) => String(r.leave_date))
+            )
+          );
+          setActiveRequestDates((prev) =>
+            prev.length === occupied.length && prev.every((d, i) => d === occupied[i]) ? prev : occupied
+          );
+        }
+
+        if (data.success && data.requests && data.requests.length > 0) {
             const fresh = data.requests[0];
             setMessages((prev) => {
               const hasChange = prev.some(
@@ -1643,6 +1683,19 @@ function ChatContent() {
           if (typeof window !== 'undefined') {
             localStorage.setItem(`sgp_last_greet_date_${currentUserId}`, todayStr);
           }
+        }
+
+        if (data.success && data.requests) {
+          const occupied = Array.from(
+            new Set(
+              (data.requests as LeaveRequest[])
+                .filter((r) => ['pending', 'approved', 'completed_exit'].includes(r.overall_status) && r.leave_date)
+                .map((r) => String(r.leave_date))
+            )
+          );
+          setActiveRequestDates((prev) =>
+            prev.length === occupied.length && prev.every((d, i) => d === occupied[i]) ? prev : occupied
+          );
         }
 
         if (data.success && data.requests && data.requests.length > 0) {
@@ -2972,6 +3025,7 @@ function ChatContent() {
               initialName={currentSlots.destination_name || 'โรงพยาบาลองครักษ์'}
               initialStartTime={currentSlots.allowed_start_time || '12:00'}
               initialEndTime={currentSlots.allowed_end_time || '13:00'}
+              occupiedDates={activeRequestDates}
             />
           </div>
         )}

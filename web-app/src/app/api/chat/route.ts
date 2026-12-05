@@ -1014,18 +1014,31 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       finalSlots.leave_date = todayDefault;
     }
 
-    // 3. If is_complete is true, expire outdated requests & check duplicate pending request then create leave_requests record
+    // 3. If is_complete is true, expire outdated requests & enforce max 1 active request per leave_date
     if (aiResult.is_complete && finalSlots.destination_name && finalSlots.allowed_start_time && finalSlots.allowed_end_time) {
       expireOutdatedRequests();
-      // Prevent duplicate pending requests for the same student
-      const existingPending = queryOne<LeaveRequest>(
-        `SELECT * FROM leave_requests WHERE student_id = ? AND overall_status = 'pending' ORDER BY created_at DESC LIMIT 1`,
-        student_id
+      const targetLeaveDate = finalSlots.leave_date || todayDefault;
+      // Enforce 1 active request per day (both today and future dates):
+      // Student must finish (returned/expired/rejected) or cancel the existing request for that date first.
+      const existingSameDay = queryOne<LeaveRequest>(
+        `SELECT * FROM leave_requests
+         WHERE student_id = ?
+           AND leave_date = ?
+           AND overall_status IN ('pending', 'approved', 'completed_exit')
+         ORDER BY created_at DESC LIMIT 1`,
+        student_id,
+        targetLeaveDate
       );
 
-      if (existingPending) {
+      if (existingSameDay) {
+        const statusLabel =
+          existingSameDay.overall_status === 'pending'
+            ? `รอพิจารณา (ขั้นที่ ${existingSameDay.current_step}/5)`
+            : existingSameDay.overall_status === 'approved'
+            ? 'อนุมัติแล้ว (รอสแกนออก)'
+            : 'กำลังเดินทางนอกวิทยาลัย';
         aiResult.is_complete = false;
-        aiResult.replyMessage = `⚠️ คุณมีคำร้องที่กำลังรอการพิจารณาอยู่แล้วครับ (${existingPending.request_code} • ไปที่ ${existingPending.destination_name || 'นอกวิทยาลัย'} วันที่ ${existingPending.leave_date} ขั้นที่ ${existingPending.current_step}/5)\n\nกรุณารอผลการพิจารณา หรือกดปุ่ม "ยกเลิกคำขอ" ในการ์ดคำร้องเดิมก่อน จึงจะสามารถยื่นคำร้องใหม่ได้ครับ`;
+        aiResult.replyMessage = `⚠️ วันที่ ${targetLeaveDate} คุณมีคำร้องที่ยังไม่เสร็จสิ้นอยู่แล้วครับ (${existingSameDay.request_code} • ${existingSameDay.destination_name || 'นอกวิทยาลัย'} • เวลา ${existingSameDay.allowed_start_time}-${existingSameDay.allowed_end_time} • สถานะ: ${statusLabel})\n\nระบบอนุญาตให้ขอออกได้วันละ 1 คำร้องที่ยังไม่จบครับ หากต้องการขอในวันเดิม กรุณารอให้คำร้องเดิมจบหรือกดปุ่ม "ยกเลิกคำขอ" ก่อน หรือสามารถเลือกขอสำหรับวันถัดไปที่ยังว่างได้ครับ`;
         createdRequest = queryOne<LeaveRequest>(`
           SELECT lr.*, 
             u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name,
@@ -1044,7 +1057,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
           LEFT JOIN users u4 ON lr.step4_discipline_id = u4.id
           LEFT JOIN users u5 ON lr.step5_deputy_id = u5.id
           WHERE lr.id = ?
-        `, existingPending.id) || null;
+        `, existingSameDay.id) || null;
       } else {
       // Lookup student info
       const student = queryOne(`

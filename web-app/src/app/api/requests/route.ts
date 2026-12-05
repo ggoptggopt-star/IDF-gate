@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
-import { expireOutdatedRequests } from '@/lib/requestExpiry';
+import { expireOutdatedRequests, getBangkokNow } from '@/lib/requestExpiry';
 import { resolveApprovalRouting } from '@/lib/scheduleHelper';
 
 export async function GET(req: NextRequest) {
@@ -89,6 +89,30 @@ export async function POST(req: NextRequest) {
 
     if (!student) {
       return NextResponse.json({ success: false, error: 'ไม่พบข้อมูลนักศึกษา' }, { status: 404 });
+    }
+
+    // Expire outdated requests and enforce max 1 active request per leave_date (today or future)
+    expireOutdatedRequests();
+    const targetDateStr = leave_date || getBangkokNow().todayBkk;
+    const existingSameDay = queryOne<LeaveRequest>(
+      `SELECT id, request_code, overall_status, current_step
+       FROM leave_requests
+       WHERE student_id = ?
+         AND leave_date = ?
+         AND overall_status IN ('pending', 'approved', 'completed_exit')
+       ORDER BY created_at DESC LIMIT 1`,
+      student_id,
+      targetDateStr
+    );
+    if (existingSameDay) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `วันที่ ${targetDateStr} มีคำร้องที่ยังไม่เสร็จสิ้นอยู่แล้ว (${existingSameDay.request_code}) กรุณารอให้คำร้องเดิมจบหรือยกเลิกก่อน หรือเลือกขอสำหรับวันอื่นครับ`,
+          existingRequestId: existingSameDay.id,
+        },
+        { status: 409 }
+      );
     }
 
     // Lookup course teacher for Step 1 (lunch break 12:00-13:00 or self-study/free -> skip Step 1 to advisor)
