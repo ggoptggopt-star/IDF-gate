@@ -123,7 +123,11 @@ export function findOverlappingCourse(
 
   for (const course of dayCourses) {
     // Skip self-study / no-teacher courses so Step 1 is auto-skipped
-    if (!course.teacher_id || /เรียนรู้ด้วยตัวเอง|ศึกษาด้วยตนเอง/i.test(course.course_name || '')) {
+    if (
+      !course.teacher_id ||
+      /เรียนรู้ด้วยตัวเอง|เรียนรู้ด้วยตนเอง|ศึกษาด้วยตนเอง/i.test(course.course_name || '') ||
+      /เรียนรู้ด้วยตัวเอง|เรียนรู้ด้วยตนเอง/i.test(course.room || '')
+    ) {
       continue;
     }
     const courseStart = parseTimeToMinutes(course.start_time);
@@ -142,29 +146,24 @@ export function formatScheduleBulletList(
   groupCode: string | null | undefined,
   courses: CourseSchedule[]
 ): string {
-  const header = `ตารางเรียนกลุ่ม ${groupCode || 'ไม่ระบุกลุ่มเรียน'} (เทคโนโลยีธุรกิจดิจิทัล):`;
+  const header = `ตารางเรียนจริงกลุ่ม ${groupCode || 'ไม่ระบุกลุ่มเรียน'} (ภาคเรียนที่ 2/2569 สาขาเทคโนโลยีธุรกิจดิจิทัล):`;
   if (!courses || courses.length === 0) {
     return `${header}\n  * ยังไม่มีข้อมูลรายวิชาในระบบสำหรับกลุ่มเรียนนี้`;
   }
 
-  const scheduledDays = new Set(courses.map((c) => c.day_of_week));
   const lines = courses.map((c) => {
     const dayName = THAI_DAY_NAMES[c.day_of_week] || `วันที่ ${c.day_of_week}`;
+    const isSelfStudy =
+      /เรียนรู้ด้วยตัวเอง|เรียนรู้ด้วยตนเอง|ศึกษาด้วยตนเอง/i.test(c.course_name || '') ||
+      /เรียนรู้ด้วยตัวเอง|เรียนรู้ด้วยตนเอง/i.test(c.room || '');
+    if (isSelfStudy) {
+      return `  * วัน${dayName} ${c.start_time} - ${c.end_time} น.: ${c.course_name} (เรียนรู้ด้วยตนเอง/ไม่มีอาจารย์ผู้สอน — หากขอออกช่วงนี้จะข้ามขั้นที่ 1 ส่งตรงครูที่ปรึกษา)`;
+    }
     const teacherClean = c.teacher_name
       ? c.teacher_name.replace(/\s*\(.*?\)\s*/g, '').trim()
       : 'ครูผู้สอนประจำวิชา';
     return `  * วัน${dayName} ${c.start_time} - ${c.end_time} น.: ${c.course_name} (${teacherClean}) [${c.room || 'ห้องปฏิบัติการ'}]`;
   });
-
-  // Explicitly note weekdays without a teacher-led class as self-study / free
-  const selfStudyDays = [1, 2, 3, 4, 5]
-    .filter((d) => !scheduledDays.has(d))
-    .map((d) => `วัน${THAI_DAY_NAMES[d]}`);
-  if (selfStudyDays.length > 0) {
-    lines.push(
-      `  * ${selfStudyDays.join(', ')}: คาบเรียนรู้ด้วยตัวเอง / ไม่มีครูประจำวิชาสอน (หากขอออกช่วงนี้ ระบบจะข้ามขั้นที่ 1 ส่งตรงครูที่ปรึกษาทันที)`
-    );
-  }
 
   return `${header}\n${lines.join('\n')}`;
 }
