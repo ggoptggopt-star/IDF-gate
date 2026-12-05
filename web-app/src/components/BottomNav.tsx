@@ -12,8 +12,14 @@ function BottomNavContent() {
 
   const isGateAdmin = user?.role === 'admin' || user?.role === 'guard';
 
-  // Hide bottom nav on login, live trip, or admin gate pages
-  if (pathname === '/login' || pathname.startsWith('/trip') || pathname === '/gate' || isGateAdmin) {
+  // Hide bottom nav on login, live trip, request detail, or admin gate pages
+  if (
+    pathname === '/login' ||
+    pathname.startsWith('/trip') ||
+    pathname.startsWith('/requests') ||
+    pathname === '/gate' ||
+    isGateAdmin
+  ) {
     return null;
   }
 

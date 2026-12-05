@@ -530,18 +530,20 @@ export default function HomePage() {
                 const isCompleted = r.overall_status === 'completed_exit' || r.overall_status === 'returned';
                 const isRejected = r.overall_status === 'rejected';
                 const isCancelled = r.overall_status === 'cancelled';
+                const isExpired = r.overall_status === 'expired';
 
                 return (
-                  <div
+                  <Link
                     key={r.id}
-                    className="bg-white rounded-2xl p-3.5 border border-slate-100 shadow-sm flex items-center justify-between"
+                    href={`/requests/${r.id}`}
+                    className="bg-white rounded-2xl p-3.5 border border-slate-100 hover:border-blue-300 hover:shadow-md shadow-sm flex items-center justify-between gap-2 transition-all group cursor-pointer"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                           isApproved
                             ? 'bg-blue-600 text-white'
-                            : isCompleted || isCancelled
+                            : isCompleted || isCancelled || isExpired
                             ? 'bg-slate-100 text-slate-500'
                             : isRejected
                             ? 'bg-rose-50 text-rose-500'
@@ -552,30 +554,32 @@ export default function HomePage() {
                           <CheckCircle2 className="w-5 h-5" />
                         ) : isCancelled ? (
                           <XCircle className="w-5 h-5" />
+                        ) : isExpired ? (
+                          <Clock className="w-5 h-5" />
                         ) : (
                           <ScanFace className="w-5 h-5" />
                         )}
                       </div>
-                      <div>
-                        <h5 className="text-xs font-bold text-slate-800 leading-tight">
+                      <div className="min-w-0">
+                        <h5 className="text-xs font-bold text-slate-800 group-hover:text-[#0066CC] leading-tight truncate transition-colors">
                           {r.reason}
                         </h5>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {r.request_code} • {r.leave_date} ({r.allowed_start_time} - {r.allowed_end_time} น.)
+                        <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+                          {r.request_code} • {r.leave_date} ({r.allowed_start_time} - {r.allowed_end_time === 'ไม่กลับ' ? 'ไม่กลับ' : `${r.allowed_end_time} น.`})
                         </p>
                         {r.destination_name && (
-                          <p className="text-[10px] text-slate-500 flex items-center gap-0.5 mt-0.5">
-                            <MapPin className="w-2.5 h-2.5 text-blue-500" />
-                            <span>{r.destination_name}</span>
+                          <p className="text-[10px] text-slate-500 flex items-center gap-0.5 mt-0.5 truncate">
+                            <MapPin className="w-2.5 h-2.5 text-blue-500 shrink-0" />
+                            <span className="truncate">{r.destination_name}</span>
                             {r.checkin_verified ? (
-                              <span className="text-emerald-600 font-semibold">(เช็คอินแล้ว ✓)</span>
+                              <span className="text-emerald-600 font-semibold shrink-0">(เช็คอินแล้ว ✓)</span>
                             ) : null}
                           </p>
                         )}
                       </div>
                     </div>
 
-                    <div>
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {isApproved && (
                         <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold rounded-full">
                           อนุมัติแล้ว
@@ -596,13 +600,19 @@ export default function HomePage() {
                           ยกเลิกแล้ว
                         </span>
                       )}
+                      {isExpired && (
+                        <span className="px-2.5 py-1 bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-bold rounded-full">
+                          หมดอายุแล้ว
+                        </span>
+                      )}
                       {r.overall_status === 'pending' && (
                         <span className="px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-bold rounded-full">
                           ขั้นที่ {r.current_step}/5
                         </span>
                       )}
+                      <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-[#0066CC] group-hover:translate-x-0.5 transition-all" />
                     </div>
-                  </div>
+                  </Link>
                 );
               })}
             </div>
