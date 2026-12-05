@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB fallback cap (client auto-compresses images to ~100-250 KB)
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
       return NextResponse.json(
-        { success: false, error: 'ไฟล์มีขนาดใหญ่เกิน 10 MB กรุณาย่อขนาดไฟล์ก่อนอัปโหลด' },
+        { success: false, error: 'ไฟล์มีขนาดใหญ่เกิน 50 MB กรุณาเลือกไฟล์ที่เล็กลง' },
         { status: 413 }
       );
     }

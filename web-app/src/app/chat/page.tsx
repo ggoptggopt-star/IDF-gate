@@ -20,6 +20,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { compressImageFile } from '@/lib/imageCompressor';
 import { LeaveRequest } from '@/types';
 import ChatMapPicker from '@/components/ChatMapPicker';
 import { playNotificationSound, sendSystemNotification } from '@/lib/notifications';
@@ -1905,10 +1906,11 @@ function ChatContent() {
     if (!file) return;
 
     setIsUploading(true);
-    const formData = new FormData();
-    formData.append('file', file);
-
     try {
+      const compressedFile = await compressImageFile(file);
+      const formData = new FormData();
+      formData.append('file', compressedFile);
+
       const res = await fetch('/api/upload', {
         method: 'POST',
         body: formData,

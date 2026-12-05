@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { compressImageFile } from '@/lib/imageCompressor';
 import {
   MapPin,
   Crosshair,
@@ -509,8 +510,9 @@ export default function ChatMapPicker({
 
     setIsUploading(true);
     try {
+      const compressedFile = await compressImageFile(file);
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', compressedFile);
 
       const res = await fetch('/api/upload', {
         method: 'POST',

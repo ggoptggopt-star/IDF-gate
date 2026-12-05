@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { LeaveRequest } from '@/types';
 import { useAuth } from '@/context/AuthContext';
+import { compressImageFile } from '@/lib/imageCompressor';
 
 // College coordinates: OICEC (วิทยาลัยการอาชีพองครักษ์)
 const OICEC_LAT = 14.109127;
@@ -436,8 +437,9 @@ function TripContent() {
     setSubmitting(true);
 
     try {
+      const compressedFile = await compressImageFile(file);
       const formData = new FormData();
-      formData.append('file', file, `live-${cameraAction}-${Date.now()}.jpg`);
+      formData.append('file', compressedFile, compressedFile.name || `live-${cameraAction}-${Date.now()}.webp`);
 
       const uploadRes = await fetch('/api/upload', {
         method: 'POST',
