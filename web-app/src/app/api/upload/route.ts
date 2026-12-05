@@ -2,15 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
   'image/png',
   'image/webp',
+  'image/gif',
+  'image/heic',
+  'image/heif',
   'application/pdf',
 ]);
-const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.pdf']);
+const ALLOWED_EXTENSIONS = new Set(['.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.heic', '.heif', '.pdf']);
 
 export async function POST(req: NextRequest) {
   try {
@@ -23,16 +26,18 @@ export async function POST(req: NextRequest) {
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
       return NextResponse.json(
-        { success: false, error: 'ไฟล์มีขนาดใหญ่เกิน 5 MB กรุณาย่อขนาดไฟล์ก่อนอัปโหลด' },
+        { success: false, error: 'ไฟล์มีขนาดใหญ่เกิน 10 MB กรุณาย่อขนาดไฟล์ก่อนอัปโหลด' },
         { status: 413 }
       );
     }
 
     const ext = path.extname(file.name || '').toLowerCase();
     const mime = (file.type || '').toLowerCase();
-    if (!ALLOWED_EXTENSIONS.has(ext) || (mime && !ALLOWED_MIME_TYPES.has(mime))) {
+    const isAllowedExt = ALLOWED_EXTENSIONS.has(ext);
+    const isAllowedMime = !mime || ALLOWED_MIME_TYPES.has(mime) || mime.startsWith('image/');
+    if (!isAllowedExt || !isAllowedMime) {
       return NextResponse.json(
-        { success: false, error: 'อนุญาตเฉพาะไฟล์รูปภาพ (.jpg, .png, .webp) หรือเอกสาร .pdf เท่านั้น' },
+        { success: false, error: 'อนุญาตเฉพาะไฟล์รูปภาพ (.jpg, .png, .webp, .heic) หรือเอกสาร .pdf เท่านั้น' },
         { status: 400 }
       );
     }
@@ -51,7 +56,7 @@ export async function POST(req: NextRequest) {
     fs.writeFileSync(filePath, buffer);
 
     const fileUrl = `/uploads/attachments/${safeName}`;
-    return NextResponse.json({ success: true, fileUrl });
+    return NextResponse.json({ success: true, url: fileUrl, fileUrl });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }

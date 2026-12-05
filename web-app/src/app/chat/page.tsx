@@ -1914,14 +1914,15 @@ function ChatContent() {
         body: formData,
       });
       const data = await res.json();
-      if (data.success && data.url) {
-        setSelectedAttachmentUrl(data.url);
-        setCurrentSlots((prev) => ({ ...prev, attachment_path: data.url }));
+      const uploadedUrl = data.url || data.fileUrl;
+      if (data.success && uploadedUrl) {
+        setSelectedAttachmentUrl(uploadedUrl);
+        setCurrentSlots((prev) => ({ ...prev, attachment_path: uploadedUrl }));
 
         await handleSend(
           undefined,
           false,
-          data.url,
+          uploadedUrl,
           'แนบไฟล์ภาพหลักฐานใบนัดแพทย์ / ภาพหน้าจอแชทผู้ปกครองเรียบร้อยแล้วครับ'
         );
       } else {
