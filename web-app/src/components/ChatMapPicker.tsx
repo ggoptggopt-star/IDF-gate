@@ -141,7 +141,18 @@ const QUICK_VERIFIED_PRESETS = [
   },
 ];
 
-export default function ChatMapPicker({
+function normalizeHHMM(val: string | undefined | null, fallback: string): string {
+  if (!val || val === 'ไม่กลับ') return fallback;
+  const parts = String(val).trim().split(':');
+  if (parts.length < 2) return fallback;
+  const h = parts[0].padStart(2, '0');
+  const m = parts[1].padStart(2, '0');
+  const validH = THAI_HOURS.includes(h) ? h : fallback.split(':')[0];
+  const validM = THAI_MINUTES.includes(m) ? m : '00';
+  return `${validH}:${validM}`;
+}
+
+function ChatMapPickerComponent({
   onSelect,
   onCancel,
   initialLat,
@@ -155,8 +166,23 @@ export default function ChatMapPicker({
   const [locationName, setLocationName] = useState(initialName);
   const [locationAddress, setLocationAddress] = useState<string>('อ.องครักษ์ จ.นครนายก');
   const [isReturn, setIsReturn] = useState(initialName.includes('บ้าน') || initialName.includes('หอพัก') ? 0 : 1);
-  const [startTime, setStartTime] = useState(initialStartTime);
-  const [endTime, setEndTime] = useState(initialEndTime);
+  const [startTime, setStartTime] = useState(() => normalizeHHMM(initialStartTime, '12:00'));
+  const [endTime, setEndTime] = useState(() =>
+    initialEndTime === 'ไม่กลับ' ? 'ไม่กลับ' : normalizeHHMM(initialEndTime, '13:00')
+  );
+
+  const handleStartTimeChange = (newStart: string) => {
+    setStartTime(newStart);
+    if (isReturn === 1 && endTime !== 'ไม่กลับ') {
+      const [sh, sm] = newStart.split(':').map(Number);
+      const [eh, em] = endTime.split(':').map(Number);
+      if (sh * 60 + sm >= eh * 60 + em) {
+        const nextH = Math.min(17, sh + 1);
+        const nextM = nextH === 17 ? '00' : String(sm).padStart(2, '0');
+        setEndTime(`${String(nextH).padStart(2, '0')}:${nextM}`);
+      }
+    }
+  };
 
   // Leave date state (today to +14 days, weekdays Mon-Fri only)
   const todayStr = toLocalDateStr(new Date());
@@ -533,8 +559,8 @@ export default function ChatMapPicker({
     }
   };
 
-  const [startH, startM] = (startTime || '08:30').split(':');
-  const [endH, endM] = (endTime === 'ไม่กลับ' ? ['16', '30'] : (endTime || '16:30').split(':'));
+  const [startH, startM] = normalizeHHMM(startTime, '12:00').split(':');
+  const [endH, endM] = (endTime === 'ไม่กลับ' ? ['13', '00'] : normalizeHHMM(endTime, '13:00').split(':'));
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200/90 shadow-md p-3.5 space-y-3 max-w-full text-xs">
@@ -848,6 +874,36 @@ export default function ChatMapPicker({
           </span>
         </div>
 
+        {/* Quick Time Presets */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {[
+            { label: '08:00-12:00', s: '08:00', e: '12:00' },
+            { label: '12:00-13:00', s: '12:00', e: '13:00' },
+            { label: '13:00-15:00', s: '13:00', e: '15:00' },
+            { label: '13:00-17:00', s: '13:00', e: '17:00' },
+          ].map((preset) => {
+            const active = isReturn === 1 && startTime === preset.s && endTime === preset.e;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setIsReturn(1);
+                  setStartTime(preset.s);
+                  setEndTime(preset.e);
+                }}
+                className={`py-1 px-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#0066CC] text-white border-[#0066CC] shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* 24-Hour Thai Time Selectors */}
         <div className="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200">
           {/* Departure Time */}
@@ -860,7 +916,7 @@ export default function ChatMapPicker({
               <select
                 value={startH}
                 onChange={(e) => {
-                  setStartTime(`${e.target.value}:${startM || '00'}`);
+                  handleStartTimeChange(`${e.target.value}:${startM || '00'}`);
                 }}
                 className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer text-center flex-1"
               >
@@ -872,7 +928,7 @@ export default function ChatMapPicker({
               <select
                 value={startM}
                 onChange={(e) => {
-                  setStartTime(`${startH || '08'}:${e.target.value}`);
+                  handleStartTimeChange(`${startH || '08'}:${e.target.value}`);
                 }}
                 className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer text-center flex-1"
               >
@@ -1082,3 +1138,6 @@ export default function ChatMapPicker({
     </div>
   );
 }
+
+const ChatMapPicker = React.memo(ChatMapPickerComponent);
+export default ChatMapPicker;

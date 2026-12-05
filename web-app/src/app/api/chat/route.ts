@@ -494,17 +494,25 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5)}`;
 
     let usedModel: string | null = null;
 
-    // Fast-path: If student attached an image and all main slots are ready, submit immediately for teacher review
+    // Fast-path: If all main slots are already filled and student attaches image, skips attachment, or confirms submit,
+    // submit immediately without letting Gemini overwrite chosen start/end times!
+    const isDirectConfirm = Boolean(
+      skip_attachment ||
+      attachment_url ||
+      /^(ยืนยัน|ส่งคำร้อง|ยืนยันยื่นคำร้อง|ตกลงส่ง)/i.test(text)
+    );
     if (
-      attachment_url &&
+      isDirectConfirm &&
       slots.destination_name &&
       slots.allowed_start_time &&
       slots.allowed_end_time
     ) {
-      slots.attachment_path = attachment_url;
+      if (attachment_url) slots.attachment_path = attachment_url;
       aiResult = {
         intent: 'leave_request',
-        replyMessage: 'รับรูปหลักฐานเรียบร้อยครับ กำลังส่งคำร้องพร้อมรูปแนบให้อาจารย์ตรวจสอบโดยตรงครับ',
+        replyMessage: attachment_url
+          ? 'รับรูปหลักฐานเรียบร้อยครับ กำลังส่งคำร้องพร้อมรูปแนบให้อาจารย์ตรวจสอบโดยตรงครับ'
+          : 'รับทราบครับ กำลังสร้างใบคำร้องและส่งให้อาจารย์พิจารณาครับ',
         slots,
         missing_slots: [],
         ask_attachment_now: false,

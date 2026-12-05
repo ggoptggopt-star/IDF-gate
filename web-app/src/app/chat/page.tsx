@@ -1587,7 +1587,18 @@ function ChatContent() {
 
         if (data.success && data.requests && data.requests.length > 0) {
           const fresh = data.requests[0];
-          setLatestRequest(fresh);
+          setLatestRequest((prev) => {
+            if (
+              prev &&
+              prev.id === fresh.id &&
+              prev.overall_status === fresh.overall_status &&
+              prev.current_step === fresh.current_step &&
+              prev.updated_at === fresh.updated_at
+            ) {
+              return prev;
+            }
+            return fresh;
+          });
         }
 
         if (isPolling) {
