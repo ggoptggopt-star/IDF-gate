@@ -3,7 +3,7 @@ import { query, queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
 import { expireOutdatedRequests } from '@/lib/requestExpiry';
-import { findOverlappingCourse } from '@/lib/scheduleHelper';
+import { resolveApprovalRouting } from '@/lib/scheduleHelper';
 
 export async function GET(req: NextRequest) {
   try {
@@ -91,9 +91,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'ไม่พบข้อมูลนักศึกษา' }, { status: 404 });
     }
 
-    // Lookup course teacher for Step 1 (strictly by student's class_group_id + overlapping date/time)
+    // Lookup course teacher for Step 1 (lunch break 12:00-13:00 or self-study/free -> skip Step 1 to advisor)
     let validCourseId: string | null = null;
     let step1TeacherId: string | null = null;
+    let autoSkipReason: string | null = null;
     if (course_id) {
       const course = queryOne(
         `SELECT id, teacher_id FROM courses_schedule WHERE id = ? AND class_group_id = ?`,
@@ -106,19 +107,19 @@ export async function POST(req: NextRequest) {
       }
     }
     if (!validCourseId) {
-      const overlapping = findOverlappingCourse(
+      const routing = resolveApprovalRouting(
         student.class_group_id,
         leave_date,
         allowed_start_time,
         allowed_end_time
       );
-      if (overlapping) {
-        validCourseId = overlapping.id;
-        step1TeacherId = overlapping.teacher_id;
+      if (!routing.skipStep1 && routing.matchedCourse) {
+        validCourseId = routing.matchedCourse.id;
+        step1TeacherId = routing.matchedCourse.teacher_id;
       } else {
-        // No overlapping class in this time window -> route Step 1 to advisor
         validCourseId = null;
-        step1TeacherId = student.advisor_teacher_id || 'user-t-atthamed';
+        step1TeacherId = null;
+        autoSkipReason = routing.skipReason;
       }
     }
 
@@ -145,7 +146,7 @@ export async function POST(req: NextRequest) {
     const initialStep = skipStep1 ? 2 : 1;
     const finalStep1TeacherId = skipStep1 ? null : step1TeacherId;
     const step1Status = skipStep1 ? 'approved' : 'pending';
-    const step1Remark = skipStep1 ? 'ไม่มีคาบเรียนที่มีครูผู้สอน (ข้ามขั้นที่ 1 อัตโนมัติ)' : null;
+    const step1Remark = skipStep1 ? (autoSkipReason || 'ไม่มีคาบเรียนที่มีครูผู้สอน (ข้ามขั้นที่ 1 อัตโนมัติ)') : null;
     const step1ActedAt = skipStep1 ? nowSql : null;
 
     execute(`

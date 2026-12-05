@@ -142,6 +142,63 @@ export function findOverlappingCourse(
   return null;
 }
 
+export interface ApprovalRoutingResult {
+  skipStep1: boolean;
+  matchedCourse: CourseSchedule | null;
+  skipReason: string | null;
+  summaryNotice: string;
+}
+
+/**
+ * Determine whether a leave request routes to Step 1 (Subject Teacher) or auto-skips to Step 2 (Advisor):
+ * - 12:00-13:00 lunch break (returns by 13:00) -> auto-skip Step 1 directly to Advisor
+ * - Returns into a teacher-led class (e.g., 12:00-14:00 or "ไม่กลับ" when afternoon has a teacher) -> Step 1 Subject Teacher first
+ * - Self-study or free period (no teacher-led class overlapping) -> auto-skip Step 1 directly to Advisor
+ */
+export function resolveApprovalRouting(
+  classGroupId: string | null | undefined,
+  leaveDate?: string | null,
+  startTime?: string | null,
+  endTime?: string | null
+): ApprovalRoutingResult {
+  const leaveStart = parseTimeToMinutes(startTime);
+  const parsedEnd = parseTimeToMinutes(endTime);
+  const isLunchBreakOnly =
+    leaveStart !== null &&
+    parsedEnd !== null &&
+    leaveStart >= 12 * 60 &&
+    parsedEnd <= 13 * 60;
+
+  if (isLunchBreakOnly) {
+    return {
+      skipStep1: true,
+      matchedCourse: null,
+      skipReason: 'ช่วงพักกลางวัน (12:00-13:00 น.) ข้ามขั้นที่ 1 ส่งตรงครูที่ปรึกษา',
+      summaryNotice: '🍱 ช่วงพักกลางวัน (12:00 - 13:00 น.) ไม่มีคาบเรียนชน ระบบจะข้ามขั้นที่ 1 และส่งตรงให้ครูที่ปรึกษาพิจารณาเลยครับ',
+    };
+  }
+
+  const matchedCourse = findOverlappingCourse(classGroupId, leaveDate, startTime, endTime);
+  if (matchedCourse && matchedCourse.teacher_id) {
+    const teacherClean = matchedCourse.teacher_name
+      ? matchedCourse.teacher_name.replace(/\s*\(.*?\)\s*/g, '').trim()
+      : 'ครูผู้สอนประจำวิชา';
+    return {
+      skipStep1: false,
+      matchedCourse,
+      skipReason: null,
+      summaryNotice: `📚 ช่วงเวลาดังกล่าวทับซ้อนกับวิชา "${matchedCourse.course_name}" (${matchedCourse.start_time}-${matchedCourse.end_time} น.) ระบบจะส่งให้ ${teacherClean} พิจารณาในขั้นที่ 1 ก่อน แล้วจึงส่งต่อครูที่ปรึกษาครับ`,
+    };
+  }
+
+  return {
+    skipStep1: true,
+    matchedCourse: null,
+    skipReason: 'คาบเรียนรู้ด้วยตนเอง/คาบว่าง ไม่มีครูผู้สอน (ข้ามขั้นที่ 1 อัตโนมัติ)',
+    summaryNotice: '📖 ช่วงเวลาดังกล่าวเป็นคาบเรียนรู้ด้วยตนเอง/คาบว่าง (ไม่มีครูประจำวิชาสอน) ระบบจะข้ามขั้นที่ 1 และส่งตรงให้ครูที่ปรึกษาพิจารณาเลยครับ',
+  };
+}
+
 export function formatScheduleBulletList(
   groupCode: string | null | undefined,
   courses: CourseSchedule[]

@@ -7,7 +7,7 @@ import { expireOutdatedRequests } from '@/lib/requestExpiry';
 import {
   getStudentGroupInfo,
   getCoursesForClassGroup,
-  findOverlappingCourse,
+  resolveApprovalRouting,
   formatScheduleBulletList,
 } from '@/lib/scheduleHelper';
 import fs from 'node:fs';
@@ -66,10 +66,13 @@ const SYSTEM_INSTRUCTION = `
    - หากยังรอการพิจารณา ให้แจ้งว่ากำลังอยู่ในขั้นตอนของใคร และระบบจะส่ง Push Notification แจ้งเตือนเมื่อได้รับการอนุมัติ
    - กำหนด intent = "question", missing_slots = [], is_complete = false
 
-4. การแจ้งเตือนเมื่อเวลาขอออกชนคาบเรียน (Class Clash Notice):
+4. การแจ้งเตือนเมื่อเวลาขอออกชนคาบเรียน และกฎช่วงพักเที่ยง (Class Clash & Lunch Rule):
    - ตรวจสอบวันและช่วงเวลาที่นักศึกษาขอออกกับ **ตารางเรียนจริงของกลุ่มเรียนนักศึกษาใน Prompt**
-   - หากเวลาที่นักศึกษาขอออกตรงกับช่วงเวลาเรียนของห้องตนเอง ให้น้องเกต AI แจ้งเตือนในข้อความอย่างสุภาพ เช่น "⚠️ เวลาดังกล่าวตรงกับวิชา [ชื่อวิชา] ([ชื่อครู]) โดยระบบจะส่งใบคำร้องให้ครูประจำวิชาพิจารณาในขั้นตอนที่ 1 ครับ"
-   - หากไม่ตรงกับคาบเรียน (เช่น ช่วงพักกลางวันหรือคาบว่าง) ไม่ต้องเตือนว่าชนคาบเรียน
+   - กฎช่วงพักกลางวัน 12:00 - 13:00 น.:
+     * หากขอออกและกลับภายในช่วง 12:00 - 13:00 น. (กลับทันก่อนคาบบ่าย 13:00 น.) -> **ข้ามขั้นที่ 1 ส่งตรงครูที่ปรึกษา (ขั้นที่ 2) เลย**
+     * หากขอออกตอนเที่ยงแต่กลับเกิน 13:00 น. (เช่น กลับ 13:30, 14:00 หรือไม่กลับ) และคาบบ่ายมีครูประจำวิชาสอน -> **ต้องส่งให้ครูประจำวิชาคาบบ่ายพิจารณาในขั้นที่ 1 ก่อน** แล้วจึงส่งต่อครูที่ปรึกษา
+     * หากช่วงเวลาที่ขอออกตรงกับคาบเรียนรู้ด้วยตนเองหรือคาบว่าง (ไม่มีครูผู้สอน) -> **ข้ามขั้นที่ 1 ส่งตรงครูที่ปรึกษา (ขั้นที่ 2) เลย**
+   - หากเวลาที่นักศึกษาขอออกตรงกับคาบที่มีครูผู้สอน ให้น้องเกต AI แจ้งเตือนอย่างสุภาพ เช่น "⚠️ เวลาดังกล่าวทับซ้อนกับวิชา [ชื่อวิชา] ([ชื่อครู]) โดยระบบจะส่งใบคำร้องให้ครูประจำวิชาพิจารณาในขั้นตอนที่ 1 ก่อนครับ"
 
 5. การรับเรื่องขออนุญาตออกนอกสถานศึกษา (intent: "leave_request"):
    - จะทำงานเมื่อผู้ใช้มีเจตนาต้องการขอออกนอกสถานศึกษา (เช่น "ขอไป...", "จะออกไป...", "ขอออกตอนเที่ยง", "ไปหาหมอ", "ขอกลับบ้าน", "ขออนุญาต...")
@@ -977,9 +980,15 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
           // Both start_time AND end_time are provided!
           if (!slots.attachment_prompted && !slots.attachment_path && !isNoAttachment) {
             slots.attachment_prompted = true;
+            const previewRouting = resolveApprovalRouting(
+              studentGroupInfo.class_group_id,
+              slots.leave_date || todayDefault,
+              slots.allowed_start_time,
+              slots.allowed_end_time
+            );
             aiResult = {
               intent: 'leave_request',
-              replyMessage: `บันทึกข้อมูลเรียบร้อยครับ:\n📅 วันที่: ${slots.leave_date_text || slots.leave_date}\n📍 สถานที่: ${slots.destination_name}\n⏰ เวลาออก: ${slots.allowed_start_time} น. • เวลากลับ: ${slots.allowed_end_time === 'ไม่กลับ' ? 'ไม่กลับเข้าวิทยาลัย' : `${slots.allowed_end_time} น.`}\n\nมีเอกสารหลักฐาน (เช่น ใบนัดแพทย์) หรือรูปถ่ายแชทผู้ปกครองแนบด้วยไหมครับ? (สามารถกด 📎 แนบรูป หรือกดปุ่มด้านล่างว่า 'ไม่มีเอกสารแนบ' เพื่อส่งคำขอได้เลยครับ)`,
+              replyMessage: `บันทึกข้อมูลเรียบร้อยครับ:\n📅 วันที่: ${slots.leave_date_text || slots.leave_date}\n📍 สถานที่: ${slots.destination_name}\n⏰ เวลาออก: ${slots.allowed_start_time} น. • เวลากลับ: ${slots.allowed_end_time === 'ไม่กลับ' ? 'ไม่กลับเข้าวิทยาลัย' : `${slots.allowed_end_time} น.`}\n${previewRouting.summaryNotice}\n\nมีเอกสารหลักฐาน (เช่น ใบนัดแพทย์) หรือรูปถ่ายแชทผู้ปกครองแนบด้วยไหมครับ? (สามารถกด 📎 แนบรูป หรือกดปุ่มด้านล่างว่า 'ไม่มีเอกสารแนบ' เพื่อส่งคำขอได้เลยครับ)`,
               slots,
               missing_slots: ['attachment'],
               ask_attachment_now: true,
@@ -1047,12 +1056,13 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       `, student_id);
 
       const actualLeaveDate = finalSlots.leave_date || todayDefault;
-      const matchedCourse = findOverlappingCourse(
+      const routing = resolveApprovalRouting(
         student?.class_group_id,
         actualLeaveDate,
         finalSlots.allowed_start_time,
         finalSlots.allowed_end_time
       );
+      const matchedCourse = routing.matchedCourse;
 
       const countRow = queryOne(`SELECT COUNT(*) as count FROM leave_requests`);
       const nextSeq = (countRow ? countRow.count : 0) + 102;
@@ -1060,12 +1070,12 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       const newId = `req-${Date.now()}`;
       const nowSql = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
-      // Auto-skip Step 1 if there is no teacher-led class overlapping the leave window
-      const skipStep1 = !matchedCourse || !matchedCourse.teacher_id;
+      // Auto-skip Step 1 if lunch break (12:00-13:00) or no teacher-led class overlaps
+      const skipStep1 = routing.skipStep1;
       const initialStep = skipStep1 ? 2 : 1;
-      const step1TeacherId = skipStep1 ? null : matchedCourse.teacher_id;
+      const step1TeacherId = skipStep1 ? null : matchedCourse!.teacher_id;
       const step1Status = skipStep1 ? 'approved' : 'pending';
-      const step1Remark = skipStep1 ? 'ไม่มีคาบเรียนที่มีครูผู้สอน (ข้ามขั้นที่ 1 อัตโนมัติ)' : null;
+      const step1Remark = skipStep1 ? routing.skipReason : null;
       const step1ActedAt = skipStep1 ? nowSql : null;
       const step2AdvisorId = student?.advisor_teacher_id || 'user-t-atthamed';
 
@@ -1084,7 +1094,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
           ?, ?, ?, ?
         )
       `,
-        newId, requestCode, student_id, skipStep1 ? null : matchedCourse.id,
+        newId, requestCode, student_id, skipStep1 ? null : (matchedCourse?.id || null),
         finalSlots.category || 'personal', finalSlots.reason || 'ธุระส่วนตัวจำเป็น',
         finalSlots.destination_name, finalSlots.destination_lat || 14.109127, finalSlots.destination_lng || 101.062441,
         finalSlots.attachment_path || null,
@@ -1128,8 +1138,8 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       const returnDesc = isReturn ? `ต้องกลับเข้าวิทยาลัยภายใน ${finalSlots.allowed_end_time} น.` : 'กลับบ้านเลย (ไม่กลับเข้าวิทยาลัย)';
 
       const courseDesc = skipStep1
-        ? 'ไม่มีคาบเรียนที่มีครูผู้สอน (คาบว่าง/เรียนรู้ด้วยตัวเอง)'
-        : `'${matchedCourse.course_name}'`;
+        ? (routing.skipReason || 'ไม่มีคาบเรียนที่มีครูผู้สอน (คาบว่าง/เรียนรู้ด้วยตัวเอง)')
+        : `'${matchedCourse?.course_name || 'วิชาเรียนตามตาราง'}'`;
 
       const statusBlock = skipStep1
         ? `👉 ขณะนี้อยู่ใน [ขั้นที่ 2/5: ครูที่ปรึกษา] (ข้ามขั้นที่ 1 อัตโนมัติเนื่องจากไม่มีครูประจำวิชาสอน)\nกำลังรอ ${s2Name} พิจารณาอนุมัติคำร้องครับ`
