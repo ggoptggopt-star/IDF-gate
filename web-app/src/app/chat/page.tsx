@@ -739,6 +739,21 @@ function ChatContent() {
       }
     } catch (err) {
       console.error(err);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `bot-queue-err-${Date.now()}`,
+          sender: 'bot',
+          text: '⚠️ ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อดึงคิวรออนุมัติได้ชั่วคราว กรุณาลองใหม่อีกครั้งครับ',
+          time: nowTime,
+          timestamp: Date.now(),
+          dateStr: todayStr,
+          options: [
+            { label: '🔄 ลองตรวจคิวอีกครั้ง', actionValue: 'act_teacher_queue', variant: 'primary' },
+            { label: '🏠 กลับสู่เมนูหลักอาจารย์', actionValue: 'act_main_menu', variant: 'home' },
+          ],
+        },
+      ]);
     }
   };
 
@@ -829,6 +844,21 @@ function ChatContent() {
       }
     } catch (err) {
       console.error(err);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `bot-track-err-${Date.now()}`,
+          sender: 'bot',
+          text: '⚠️ ขาดการเชื่อมต่อชั่วคราว ไม่สามารถดึงพิกัดนักเรียนได้ กรุณาลองใหม่อีกครั้งครับ',
+          time: nowTime,
+          timestamp: Date.now(),
+          dateStr: todayStr,
+          options: [
+            { label: '🔄 ลองติดตามอีกครั้ง', actionValue: 'act_teacher_track', variant: 'primary' },
+            { label: '🏠 กลับสู่เมนูหลักอาจารย์', actionValue: 'act_main_menu', variant: 'home' },
+          ],
+        },
+      ]);
     }
   };
 
@@ -882,6 +912,21 @@ function ChatContent() {
       ]);
     } catch (err) {
       console.error(err);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `bot-summary-err-${Date.now()}`,
+          sender: 'bot',
+          text: '⚠️ ขาดการเชื่อมต่อชั่วคราว ไม่สามารถโหลดสรุปรายงานวันนี้ได้ กรุณาลองใหม่อีกครั้งครับ',
+          time: nowTime,
+          timestamp: Date.now(),
+          dateStr: todayStr,
+          options: [
+            { label: '🔄 ลองโหลดสรุปอีกครั้ง', actionValue: 'act_teacher_summary', variant: 'primary' },
+            { label: '🏠 กลับสู่เมนูหลักอาจารย์', actionValue: 'act_main_menu', variant: 'home' },
+          ],
+        },
+      ]);
     }
   };
 
@@ -987,8 +1032,11 @@ function ChatContent() {
       ]);
 
       const studentId = user?.id || 'user-stu-akkaracha';
+      const statusCtrl = new AbortController();
+      const statusTimeout = setTimeout(() => statusCtrl.abort(), 12000);
       try {
-        const res = await fetch(`/api/requests?student_id=${studentId}`);
+        const res = await fetch(`/api/requests?student_id=${studentId}`, { signal: statusCtrl.signal });
+        clearTimeout(statusTimeout);
         const data = await res.json();
         if (data.success && data.requests) {
           const occupied = Array.from(
@@ -1036,7 +1084,23 @@ function ChatContent() {
           ]);
         }
       } catch (err) {
+        clearTimeout(statusTimeout);
         console.error(err);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-status-err-${Date.now()}`,
+            sender: 'bot',
+            text: '⚠️ ขาดการเชื่อมต่ออินเทอร์เน็ตชั่วคราว ไม่สามารถตรวจสอบสถานะคำร้องได้ กรุณากดลองใหม่อีกครั้งครับ',
+            time: nowTime,
+            timestamp: Date.now(),
+            dateStr: todayStr,
+            options: [
+              { label: '🔄 ลองตรวจสอบสถานะอีกครั้ง', actionValue: 'act_status', variant: 'primary' },
+              { label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' },
+            ],
+          },
+        ]);
       }
       return;
     }
@@ -1733,6 +1797,25 @@ function ChatContent() {
         }
 
         savedHistory = deduplicateDailyGreetings(savedHistory, todayStr);
+
+        // Auto-recover stranded chats (e.g. internet dropped mid-request leaving no menu options)
+        const lastSavedMsg = savedHistory[savedHistory.length - 1];
+        const isStranded =
+          lastSavedMsg &&
+          (!lastSavedMsg.options || lastSavedMsg.options.length === 0) &&
+          (lastSavedMsg.sender === 'student' || !lastSavedMsg.requestCard);
+        if (isStranded) {
+          savedHistory.push({
+            id: `bot-recover-${Date.now()}`,
+            sender: 'bot',
+            text: 'เชื่อมต่อกลับมาเรียบร้อยแล้วครับ หากการทำรายการก่อนหน้าสะดุด สามารถเลือกเมนูด้านล่างเพื่อดำเนินการต่อได้เลยครับ',
+            time: nowTime,
+            timestamp: Date.now(),
+            dateStr: todayStr,
+            options: isApprover ? TEACHER_MENU_OPTIONS : MAIN_MENU_OPTIONS,
+          });
+        }
+
         messagesUserIdRef.current = currentUserId;
         setMessages(savedHistory);
       } catch (err) {
@@ -2288,18 +2371,24 @@ function ChatContent() {
       }
     } catch (err: any) {
       console.error(err);
-      if (err.name === 'AbortError') {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `bot-timeout-${Date.now()}`,
-            sender: 'bot',
-            text: 'ระบบ AI ใช้เวลาตอบสนองนานเกินกำหนด กรุณาลองส่งข้อความใหม่อีกครั้งครับ',
-            time: nowTime,
-            options: [{ label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' }],
-          },
-        ]);
-      }
+      const isTimeout = err?.name === 'AbortError';
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `bot-net-err-${Date.now()}`,
+          sender: 'bot',
+          text: isTimeout
+            ? '⚠️ ระบบใช้เวลาตอบสนองนานเกินกำหนด กรุณาลองส่งข้อความใหม่อีกครั้งครับ'
+            : '⚠️ ขาดการเชื่อมต่ออินเทอร์เน็ตชั่วคราว ไม่สามารถส่งข้อความได้ กรุณาตรวจสอบสัญญาณเน็ตแล้วลองใหม่อีกครั้งครับ',
+          time: nowTime,
+          timestamp: Date.now(),
+          dateStr: new Date().toISOString().split('T')[0],
+          options: [
+            { label: '🔄 ลองตรวจสอบสถานะ', actionValue: 'act_status', variant: 'primary' },
+            { label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' },
+          ],
+        },
+      ]);
     } finally {
       clearTimeout(timeoutId);
       setIsSubmitting(false);
