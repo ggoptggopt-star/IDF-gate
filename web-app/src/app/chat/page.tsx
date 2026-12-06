@@ -1051,15 +1051,19 @@ function ChatContent() {
           );
         }
 
-        if (data.success && data.requests && data.requests.length > 0) {
-          const fresh = data.requests[0];
+        const activeReqs = (data.success && Array.isArray(data.requests) ? data.requests : []).filter(
+          (r: LeaveRequest) => ['pending', 'approved', 'completed_exit'].includes(r.overall_status)
+        );
+
+        if (activeReqs.length > 0) {
+          const fresh = activeReqs[0];
           setLatestRequest(fresh);
           setMessages((prev) => [
             ...prev,
             {
               id: `bot-status-${Date.now()}`,
               sender: 'bot',
-              text: `นี่คือข้อมูลสถานะคำร้องล่าสุดของคุณครับ (รหัสคำร้อง #${fresh.request_code}):`,
+              text: `นี่คือข้อมูลสถานะคำร้องที่กำลังดำเนินการของคุณครับ (รหัสคำร้อง ${fresh.request_code}):`,
               time: nowTime,
               timestamp: Date.now(),
               dateStr: todayStr,
@@ -1074,7 +1078,7 @@ function ChatContent() {
             {
               id: `bot-status-empty-${Date.now()}`,
               sender: 'bot',
-              text: 'ขณะนี้ยังไม่พบประวัติการยื่นคำร้องของคุณในระบบครับ คุณสามารถแตะเลือก [🚪 ขออนุญาตออกนอกวิทยาลัย] เพื่อเริ่มต้นยื่นคำร้องได้เลยครับ',
+              text: 'ขณะนี้คุณยังไม่มีคำร้องที่กำลังรอพิจารณาหรือมีผลใช้งานอยู่ในระบบครับ\n(คำร้องก่อนหน้าถูกยกเลิกหรือเสร็จสิ้นแล้ว สามารถดูประวัติย้อนหลังได้ที่หน้าแรก หรือแตะ [🚪 ขออนุญาตออกนอกวิทยาลัย] เพื่อยื่นคำร้องใหม่ได้เลยครับ)',
               time: nowTime,
               timestamp: Date.now(),
               dateStr: todayStr,
