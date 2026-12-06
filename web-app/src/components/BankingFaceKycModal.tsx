@@ -607,415 +607,234 @@ export default function BankingFaceKycModal({
   const progressPercent = Math.min(100, Math.round((currentStepIndex / STEPS.length) * 100));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-4 animate-in fade-in duration-200">
-      <div className="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-md w-full overflow-hidden text-white shadow-2xl relative flex flex-col">
-        {/* Shutter White Flash Overlay */}
-        <div
-          className={`absolute inset-0 bg-white z-50 pointer-events-none transition-opacity duration-100 ${
-            isShutterFlashing ? 'opacity-90' : 'opacity-0'
-          }`}
-        />
+    <div className="fixed inset-0 z-50 bg-white flex flex-col items-center justify-between min-h-[100dvh] w-full animate-in fade-in duration-200 overflow-hidden">
+      {/* Shutter White Flash Overlay */}
+      <div
+        className={`fixed inset-0 bg-white z-50 pointer-events-none transition-opacity duration-100 ${
+          isShutterFlashing ? 'opacity-90' : 'opacity-0'
+        }`}
+      />
 
-        {/* Top Header */}
-        <div className="p-3.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between z-10">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center">
-              <ScanFace className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-sm text-white">e-KYC สแกนใบหน้า AI</h3>
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-cyan-950 text-cyan-300 border border-cyan-800 font-mono flex items-center gap-1">
-                  <Activity className="w-3 h-3 text-cyan-400" />
-                  <span>MediaPipe 468</span>
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-400">{targetStudentName} • วก.องครักษ์</p>
-            </div>
-          </div>
+      {/* Hidden Canvases for Frame Capture */}
+      <canvas ref={canvasRef} className="hidden" />
+      <canvas ref={overlayCanvasRef} className="hidden" />
 
-          <div className="flex items-center gap-2">
-            {/* AI Engine Status Badge */}
-            <div className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
-              <span className={`w-1.5 h-1.5 rounded-full ${aiEngineStatus === 'ready' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400 animate-spin'}`}></span>
-              <span>{aiEngineStatus === 'ready' ? 'AI ตรวจจับสด' : 'กำลังเตรียม AI...'}</span>
-            </div>
+      {/* Minimal Top Bar: Step Dots + Close Button */}
+      <div className="w-full max-w-md px-5 pt-4 pb-2 flex items-center justify-between shrink-0">
+        <div className="w-9" />
 
-            <button
-              onClick={onClose}
-              className="w-7 h-7 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Global Step Progress Bar */}
-        <div className="w-full bg-slate-800 h-1.5">
-          <div
-            className="bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-400 h-full transition-all duration-300"
-            style={{ width: `${progressPercent}%` }}
-          />
-        </div>
-
-        {/* Camera Viewport with Oval Mask & Dynamic Directional Indicators */}
-        <div className="relative w-full h-84 bg-slate-950 flex items-center justify-center overflow-hidden">
-          {/* Live Video */}
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            className="w-full h-full object-cover transform -scale-x-100"
-          />
-
-          {/* Hidden Canvas for Frame Capture */}
-          <canvas ref={canvasRef} className="hidden" />
-          <canvas ref={overlayCanvasRef} className="hidden" />
-
-          {/* Oval Guide Overlay (Biometric Ring) */}
-          <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-            <div
-              className={`w-56 h-72 rounded-[50%] transition-all duration-200 relative flex items-center justify-center ${
-                stepSuccessState
-                  ? 'border-4 border-emerald-400 shadow-[0_0_35px_rgba(16,185,129,0.9)] bg-emerald-500/10'
-                  : isFaceAligned && holdProgress > 0
-                  ? 'border-4 border-emerald-400 shadow-[0_0_35px_rgba(52,211,153,0.9)] bg-emerald-500/15 scale-102'
-                  : isFaceDetected && !isFaceAligned
-                  ? 'border-3 border-dashed border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.7)] bg-amber-500/5'
-                  : 'border-2 border-dashed border-cyan-400/80 shadow-[0_0_20px_rgba(6,182,212,0.4)]'
+        {/* 5 Minimal Step Dots */}
+        <div className="flex items-center gap-1.5">
+          {STEPS.map((s, idx) => (
+            <span
+              key={s.key}
+              className={`h-1.5 rounded-full transition-all duration-300 ${
+                idx < currentStepIndex
+                  ? 'w-5 bg-emerald-500'
+                  : idx === currentStepIndex && !isCompleted
+                  ? 'w-6 bg-[#0066CC]'
+                  : 'w-2 bg-slate-200'
               }`}
-            >
-              {/* Corner Biometric Crosshairs */}
-              <div className={`absolute top-2 left-2 w-4 h-4 border-t-2 border-l-2 transition-colors ${
-                isFaceAligned ? 'border-emerald-400' : isFaceDetected ? 'border-amber-400' : 'border-cyan-400'
-              }`}></div>
-              <div className={`absolute top-2 right-2 w-4 h-4 border-t-2 border-r-2 transition-colors ${
-                isFaceAligned ? 'border-emerald-400' : isFaceDetected ? 'border-amber-400' : 'border-cyan-400'
-              }`}></div>
-              <div className={`absolute bottom-2 left-2 w-4 h-4 border-b-2 border-l-2 transition-colors ${
-                isFaceAligned ? 'border-emerald-400' : isFaceDetected ? 'border-amber-400' : 'border-cyan-400'
-              }`}></div>
-              <div className={`absolute bottom-2 right-2 w-4 h-4 border-b-2 border-r-2 transition-colors ${
-                isFaceAligned ? 'border-emerald-400' : isFaceDetected ? 'border-amber-400' : 'border-cyan-400'
-              }`}></div>
-
-              {/* SUCCESS TICK ANIMATION */}
-              {stepSuccessState && (
-                <div className="w-16 h-16 rounded-full bg-emerald-500 text-white flex flex-col items-center justify-center shadow-lg animate-in zoom-in-75 duration-200 z-40">
-                  <CheckCircle2 className="w-9 h-9" />
-                  <span className="text-[9px] font-bold mt-0.5">ผ่านแล้ว ✓</span>
-                </div>
-              )}
-
-              {/* LOCK-ON COUNTDOWN CIRCULAR HUD */}
-              {isFaceAligned && holdProgress > 0 && !stepSuccessState && (
-                <div className="relative w-20 h-20 flex items-center justify-center animate-in zoom-in-90 duration-150 z-30">
-                  <svg className="w-full h-full -rotate-90 transform" viewBox="0 0 100 100">
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="42"
-                      className="stroke-slate-900/80"
-                      strokeWidth="8"
-                      fill="transparent"
-                    />
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="42"
-                      className="stroke-emerald-400 transition-all duration-75"
-                      strokeWidth="8"
-                      strokeDasharray="264"
-                      strokeDashoffset={264 - (264 * holdProgress) / 100}
-                      strokeLinecap="round"
-                      fill="transparent"
-                    />
-                  </svg>
-                  <div className="absolute flex flex-col items-center">
-                    <span className="text-base font-black font-mono text-emerald-300 drop-shadow">
-                      {holdProgress}%
-                    </span>
-                    <span className="text-[9px] font-bold text-white tracking-wider">
-                      นิ่งไว้...
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* DYNAMIC MISALIGNMENT GUIDANCE WARNING BANNER */}
-          {!stepSuccessState && isFaceDetected && !isFaceAligned && alignmentWarning && (
-            <div className="absolute top-12 inset-x-6 flex justify-center z-30 pointer-events-none animate-bounce">
-              <div className="bg-amber-950/90 backdrop-blur-md border border-amber-400 text-amber-200 rounded-full px-4 py-1.5 flex items-center gap-2 shadow-2xl text-xs font-bold">
-                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>{alignmentWarning}</span>
-              </div>
-            </div>
-          )}
-
-          {/* ⟵ DYNAMIC DIRECTIONAL ARROW FOR TURN LEFT ⟵ */}
-          {currentStep?.key === 'turn_left' && !stepSuccessState && (
-            <div className="absolute left-3 inset-y-0 flex flex-col items-center justify-center z-30 pointer-events-none animate-in slide-in-from-left duration-300">
-              <div className={`p-3 rounded-2xl border flex flex-col items-center gap-1 shadow-2xl transition-all duration-200 ${
-                detectedYaw <= -10
-                  ? 'bg-emerald-500/90 border-emerald-300 text-white scale-110 shadow-emerald-500/50'
-                  : 'bg-cyan-950/85 border-cyan-400/80 text-cyan-300 animate-pulse'
-              }`}>
-                <ArrowLeft className="w-10 h-10 animate-bounce" />
-                <span className="text-xs font-bold whitespace-nowrap">⟵ หันซ้าย 25°</span>
-                <span className="text-[10px] font-mono text-cyan-100">
-                  {detectedYaw <= -10 ? '✓ ตรวจพบหันซ้าย' : detectedYaw >= 10 ? '⚠️ หันผิดข้าง' : `ตรวจจับ: ${Math.abs(detectedYaw)}°`}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* ⟶ DYNAMIC DIRECTIONAL ARROW FOR TURN RIGHT ⟶ */}
-          {currentStep?.key === 'turn_right' && !stepSuccessState && (
-            <div className="absolute right-3 inset-y-0 flex flex-col items-center justify-center z-30 pointer-events-none animate-in slide-in-from-right duration-300">
-              <div className={`p-3 rounded-2xl border flex flex-col items-center gap-1 shadow-2xl transition-all duration-200 ${
-                detectedYaw >= 10
-                  ? 'bg-emerald-500/90 border-emerald-300 text-white scale-110 shadow-emerald-500/50'
-                  : 'bg-cyan-950/85 border-cyan-400/80 text-cyan-300 animate-pulse'
-              }`}>
-                <ArrowRight className="w-10 h-10 animate-bounce" />
-                <span className="text-xs font-bold whitespace-nowrap">หันขวา 25° ⟶</span>
-                <span className="text-[10px] font-mono text-cyan-100">
-                  {detectedYaw >= 10 ? '✓ ตรวจพบหันขวา' : detectedYaw <= -10 ? '⚠️ หันผิดข้าง' : `ตรวจจับ: ${Math.abs(detectedYaw)}°`}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* DYNAMIC EYE BLINK COUNTER OVERLAY */}
-          {currentStep?.key === 'blink' && !stepSuccessState && (
-            <div className="absolute inset-x-8 top-12 flex justify-center z-30 pointer-events-none animate-fadeIn">
-              <div className="bg-slate-900/85 backdrop-blur-md border border-cyan-400/70 rounded-full px-4 py-1.5 flex items-center gap-2 shadow-lg text-cyan-200">
-                <Eye className="w-5 h-5 animate-pulse text-cyan-400" />
-                <span className="text-xs font-bold">กะพริบตาแล้ว:</span>
-                <span className="text-xs font-bold font-mono px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-700 text-white">
-                  {detectedBlinkCount} / 2 ครั้ง
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* DYNAMIC SMILE METER OVERLAY */}
-          {currentStep?.key === 'smile' && !stepSuccessState && (
-            <div className="absolute inset-x-8 top-12 flex justify-center z-30 pointer-events-none animate-fadeIn">
-              <div className="bg-slate-900/85 backdrop-blur-md border border-cyan-400/70 rounded-full px-4 py-1.5 flex items-center gap-2 shadow-lg text-cyan-200">
-                <Smile className="w-5 h-5 text-yellow-300 animate-bounce" />
-                <span className="text-xs font-bold">ยิ้มเห็นฟัน:</span>
-                <div className="w-20 bg-slate-800 rounded-full h-2 overflow-hidden border border-slate-700">
-                  <div
-                    className="bg-gradient-to-r from-yellow-400 to-emerald-400 h-full transition-all duration-150"
-                    style={{ width: `${Math.min(100, Math.round(detectedSmile * 200))}%` }}
-                  />
-                </div>
-                <span className="text-[10px] font-mono font-bold text-white">
-                  {Math.round(detectedSmile * 100)}%
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* High-Tech HUD Telemetry Overlay */}
-          <div className="absolute top-3 left-3 bg-slate-900/80 backdrop-blur-md px-2 py-1 rounded-md text-[10px] font-mono text-cyan-300 border border-cyan-800/60 flex items-center gap-1.5 pointer-events-none">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping"></span>
-            <span>AI MESH: 468 PTS • LIVE</span>
-          </div>
-
-          <div className="absolute top-3 right-3 bg-slate-900/80 backdrop-blur-md px-2 py-1 rounded-md text-[10px] font-mono text-slate-300 border border-slate-700 pointer-events-none">
-            <span>{Math.min(5, currentStepIndex + 1)}/5</span>
-          </div>
-
-          {/* Bottom Live Feedback Banner */}
-          {!isCompleted && !stepSuccessState && (
-            <div className="absolute bottom-3 inset-x-4 flex flex-col items-center pointer-events-none z-30">
-              <div className={`backdrop-blur-md rounded-full px-4 py-1.5 flex items-center gap-2 shadow-xl max-w-full border transition-all ${
-                isFaceAligned && holdProgress > 0
-                  ? 'bg-emerald-950/90 border-emerald-400 text-emerald-200 shadow-emerald-500/20'
-                  : isFaceDetected && !isFaceAligned
-                  ? 'bg-amber-950/90 border-amber-400 text-amber-200 shadow-amber-500/20'
-                  : 'bg-slate-950/85 border-cyan-500/40 text-slate-200'
-              }`}>
-                <span className={`w-2 h-2 rounded-full ${
-                  isFaceAligned && holdProgress > 0
-                    ? 'bg-emerald-400 animate-ping'
-                    : isFaceDetected && !isFaceAligned
-                    ? 'bg-amber-400 animate-pulse'
-                    : 'bg-cyan-400 animate-pulse'
-                }`}></span>
-                <span className="text-xs font-semibold truncate">
-                  {gestureVerifiedText || 'จัดตำแหน่งใบหน้าให้อยู่ในกรอบวงรี...'}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* Camera Error / Warning */}
-          {cameraError && (
-            <div className="absolute inset-x-4 top-14 p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/50 text-amber-200 text-xs flex items-center gap-2 backdrop-blur-md">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{cameraError}</span>
-            </div>
-          )}
+            />
+          ))}
         </div>
 
-        {/* Bottom Instruction & Action Card */}
-        <div className="p-4 bg-slate-900 space-y-3">
-          {/* Step Instruction Box */}
-          {!isCompleted ? (
-            <div className="text-center space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800 text-xs font-semibold">
-                {currentStep && React.createElement(currentStep.icon, { className: 'w-4 h-4' })}
-                <span>{currentStep?.label}</span>
-              </div>
-              <h4 className="text-base font-bold text-white tracking-wide">
-                {currentStep?.instruction}
-              </h4>
-              <p className="text-xs text-slate-400 leading-tight">
-                {currentStep?.subText}
-              </p>
-            </div>
-          ) : (
-            <div className="text-center space-y-2 py-1">
-              <div className="w-12 h-12 rounded-full bg-emerald-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/40 animate-bounce">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
-              <div>
-                <h4 className="text-base font-bold text-emerald-300">
-                  AI จดจำใบหน้าสำเร็จ 100%!
-                </h4>
-                <p className="text-xs text-slate-300 mt-0.5">
-                  บันทึกภาพถ่ายจริงและเวกเตอร์ 468 จุดเข้าสู่ระบบไม้กั้น AI เรียบร้อย
-                </p>
-              </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="ปิดหน้าต่างสแกนใบหน้า"
+          className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
 
-              {/* Thumbnails of captured angles */}
-              <div className="grid grid-cols-4 gap-1.5 pt-1">
-                {snapshots.straight && (
-                  <div className="relative rounded-lg overflow-hidden border border-emerald-500/60 aspect-square">
-                    <img src={snapshots.straight} alt="หน้าตรง" className="w-full h-full object-cover" />
-                    <span className="absolute bottom-0 inset-x-0 bg-black/70 text-[9px] text-white py-0.5 text-center font-bold">
-                      หน้าตรง ✓
-                    </span>
-                  </div>
-                )}
-                {snapshots.left && (
-                  <div className="relative rounded-lg overflow-hidden border border-emerald-500/60 aspect-square">
-                    <img src={snapshots.left} alt="หันซ้าย" className="w-full h-full object-cover" />
-                    <span className="absolute bottom-0 inset-x-0 bg-black/70 text-[9px] text-white py-0.5 text-center font-bold">
-                      หันซ้าย ✓
-                    </span>
-                  </div>
-                )}
-                {snapshots.right && (
-                  <div className="relative rounded-lg overflow-hidden border border-emerald-500/60 aspect-square">
-                    <img src={snapshots.right} alt="หันขวา" className="w-full h-full object-cover" />
-                    <span className="absolute bottom-0 inset-x-0 bg-black/70 text-[9px] text-white py-0.5 text-center font-bold">
-                      หันขวา ✓
-                    </span>
-                  </div>
-                )}
-                {snapshots.smile && (
-                  <div className="relative rounded-lg overflow-hidden border border-emerald-500/60 aspect-square">
-                    <img src={snapshots.smile} alt="ยิ้ม" className="w-full h-full object-cover" />
-                    <span className="absolute bottom-0 inset-x-0 bg-black/70 text-[9px] text-white py-0.5 text-center font-bold">
-                      ยิ้ม ✓
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+      {/* Main Centered Content: Head-with-Ears Camera Cutout + Clean Thai Text */}
+      {!isCompleted ? (
+        <div className="flex-1 w-full max-w-md flex flex-col items-center justify-center px-6 pb-8 gap-6">
+          {/* Head + Ears Silhouette Viewport */}
+          <div className="relative w-72 h-80 flex items-center justify-center overflow-hidden rounded-3xl bg-[#CBD5E1]">
+            {/* Live Mirrored Camera Video inside the silhouette cutout */}
+            {!cameraError && (
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover transform -scale-x-100"
+              />
+            )}
 
-          {/* Action Button: Manual trigger — only allowed when the face is inside the oval
-              (or when AI failed to load on this device, so the user is not stuck) */}
-          {!isCompleted ? (() => {
-            const manualAllowed = aiEngineStatus === 'fallback' || (aiEngineStatus === 'ready' && isFaceDetected && isFaceAligned);
-            return (
-              <button
-                onClick={() => { if (manualAllowed) advanceStep(); }}
-                disabled={submitting || !manualAllowed}
-                className={`w-full py-2.5 rounded-xl text-white font-bold text-xs shadow-md flex items-center justify-center gap-2 transition-all ${
-                  manualAllowed
-                    ? 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 shadow-cyan-900/40 active:scale-[0.98] cursor-pointer'
-                    : 'bg-slate-700 text-slate-400 cursor-not-allowed opacity-70'
-                }`}
-              >
-                <Camera className="w-4 h-4 text-cyan-200" />
-                <span>
-                  {aiEngineStatus === 'loading'
-                    ? '⏳ กำลังโหลด AI...'
-                    : manualAllowed
-                    ? '📸 กดถ่ายภาพเองทันที (หรือทำท่าตามที่ AI กำหนด) ➔'
-                    : '🔒 จัดใบหน้าให้อยู่ในกรอบก่อนจึงจะถ่ายได้'}
-                </span>
-              </button>
-            );
-          })() : (
-            <button
-              onClick={() => {
-                if (onSuccess) onSuccess();
-                onClose();
-              }}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md shadow-emerald-900/40 flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+            {/* White Mask Overlay with Head + Ears Cutout */}
+            <svg
+              viewBox="0 0 320 356"
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              preserveAspectRatio="xMidYMid slice"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>เสร็จสิ้น (ไปใช้งานระบบต่อ)</span>
+              <defs>
+                <mask id="kyc-head-ears-mask">
+                  <rect width="320" height="356" fill="white" />
+                  {/* Left Ear */}
+                  <ellipse cx="66" cy="182" rx="26" ry="34" fill="black" />
+                  {/* Right Ear */}
+                  <ellipse cx="254" cy="182" rx="26" ry="34" fill="black" />
+                  {/* Head Oval */}
+                  <ellipse cx="160" cy="176" rx="94" ry="126" fill="black" />
+                </mask>
+              </defs>
+
+              {/* Pure White Surround */}
+              <rect width="320" height="356" fill="#FFFFFF" mask="url(#kyc-head-ears-mask)" />
+
+              {/* Subtle Status Ring Around Head */}
+              <ellipse
+                cx="160"
+                cy="176"
+                rx="96"
+                ry="128"
+                fill="none"
+                strokeWidth={stepSuccessState || (isFaceAligned && holdProgress > 0) ? '5' : '3'}
+                className={`transition-colors duration-200 ${
+                  stepSuccessState
+                    ? 'stroke-emerald-500'
+                    : isFaceAligned && holdProgress > 0
+                    ? 'stroke-emerald-500'
+                    : isFaceDetected && !isFaceAligned
+                    ? 'stroke-amber-400'
+                    : 'stroke-slate-200'
+                }`}
+              />
+            </svg>
+
+            {/* Step Success Check Overlay */}
+            {stepSuccessState && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
+                <div className="w-16 h-16 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg animate-in zoom-in-75 duration-200">
+                  <CheckCircle2 className="w-9 h-9" />
+                </div>
+              </div>
+            )}
+
+            {/* Subtle Directional Cue Arrows for Turn Left / Right */}
+            {currentStep?.key === 'turn_left' && !stepSuccessState && !cameraError && (
+              <div className="absolute left-2 top-1/2 -translate-y-1/2 z-20 pointer-events-none">
+                <div className={`p-2 rounded-full shadow-md transition-colors ${
+                  detectedYaw <= -10 ? 'bg-emerald-500 text-white' : 'bg-white/90 text-[#0066CC]'
+                }`}>
+                  <ArrowLeft className="w-5 h-5" />
+                </div>
+              </div>
+            )}
+            {currentStep?.key === 'turn_right' && !stepSuccessState && !cameraError && (
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 z-20 pointer-events-none">
+                <div className={`p-2 rounded-full shadow-md transition-colors ${
+                  detectedYaw >= 10 ? 'bg-emerald-500 text-white' : 'bg-white/90 text-[#0066CC]'
+                }`}>
+                  <ArrowRight className="w-5 h-5" />
+                </div>
+              </div>
+            )}
+
+            {/* Subtle Hold Progress Pill */}
+            {isFaceAligned && holdProgress > 0 && !stepSuccessState && (
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-emerald-500 text-white text-xs font-bold shadow-sm">
+                นิ่งไว้... {holdProgress}%
+              </div>
+            )}
+          </div>
+
+          {/* Clean Centered Instruction Text (Matching Mockup) */}
+          <div className="text-center space-y-2 max-w-xs">
+            <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+              {cameraError
+                ? 'ไม่พบกล้องเว็บแคม'
+                : alignmentWarning && isFaceDetected && !isFaceAligned
+                ? alignmentWarning
+                : currentStep?.instruction || 'มองตรงไปที่กล้อง'}
+            </h2>
+
+            <p className="text-sm text-slate-500 leading-relaxed">
+              {cameraError
+                ? 'กรุณาอนุญาตการใช้กล้องบนเบราว์เซอร์เพื่อสแกนใบหน้า'
+                : currentStep?.key === 'blink' && !stepSuccessState
+                ? `กะพริบตาแล้ว ${detectedBlinkCount} / 2 ครั้ง`
+                : currentStep?.key === 'smile' && !stepSuccessState
+                ? `รอยยิ้ม ${Math.round(detectedSmile * 100)}%`
+                : gestureVerifiedText || currentStep?.subText || 'จัดใบหน้าให้อยู่ในกรอบ'}
+            </p>
+          </div>
+
+          {/* Subtle Manual Capture Fallback (only shown when face is aligned or AI fallback) */}
+          {(aiEngineStatus === 'fallback' || (aiEngineStatus === 'ready' && isFaceDetected && isFaceAligned)) && !cameraError && (
+            <button
+              type="button"
+              onClick={() => advanceStep()}
+              disabled={submitting}
+              className="px-6 py-2.5 rounded-full bg-[#0066CC] hover:bg-[#0055AA] active:scale-95 text-white text-xs font-bold shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <Camera className="w-4 h-4" />
+              <span>ถ่ายภาพท่านี้</span>
             </button>
           )}
-
-          {/* Demo Simulator Bar (สำหรับนำเสนออาจารย์ / ทดสอบด่วน) */}
-          <div className="pt-2 border-t border-slate-800">
-            <div className="flex items-center justify-between text-[11px] text-amber-400 font-semibold mb-1.5">
-              <span className="flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" />
-                โหมดจำลองท่าทาง AI (สำหรับทดสอบ & ตรวจงาน):
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  let step = currentStepIndex;
-                  const interval = setInterval(() => {
-                    step++;
-                    if (step <= STEPS.length) {
-                      advanceStep(step);
-                    } else {
-                      clearInterval(interval);
-                    }
-                  }, 400);
-                }}
-                className="text-[10px] text-emerald-400 hover:underline flex items-center gap-1 font-bold cursor-pointer"
-              >
-                <Zap className="w-3 h-3" />
-                <span>ผ่านทุกท่าทันที (1 คลิก)</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-5 gap-1 text-[10px]">
-              {STEPS.map((s, idx) => (
-                <button
-                  key={s.key}
-                  type="button"
-                  onClick={() => advanceStep(idx + 1)}
-                  className={`py-1 px-1 rounded-lg border text-center transition-all cursor-pointer ${
-                    idx < currentStepIndex
-                      ? 'bg-emerald-950/60 border-emerald-700 text-emerald-300 font-semibold'
-                      : idx === currentStepIndex
-                      ? 'bg-cyan-950/80 border-cyan-500 text-cyan-200 font-bold ring-1 ring-cyan-400'
-                      : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:bg-slate-700'
-                  }`}
-                >
-                  {idx < currentStepIndex ? '✓ ' : ''}{s.label.split(' ')[1]}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
+      ) : (
+        /* Clean White Completion Screen */
+        <div className="flex-1 w-full max-w-md flex flex-col items-center justify-center px-6 pb-8 gap-5 text-center">
+          <div className="w-16 h-16 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-md">
+            <CheckCircle2 className="w-9 h-9" />
+          </div>
+
+          <div className="space-y-1">
+            <h2 className="text-xl font-bold text-slate-900">ลงทะเบียนใบหน้าสำเร็จ</h2>
+            <p className="text-sm text-slate-500">
+              บันทึกข้อมูลใบหน้า 128 มิติของ {targetStudentName} เรียบร้อยแล้ว
+            </p>
+          </div>
+
+          {/* Captured 4-Angle Thumbnails */}
+          <div className="grid grid-cols-4 gap-2 w-full max-w-xs">
+            {snapshots.straight && (
+              <div className="relative rounded-xl overflow-hidden border border-slate-200 aspect-square">
+                <img src={snapshots.straight} alt="หน้าตรง" className="w-full h-full object-cover" />
+                <span className="absolute bottom-0 inset-x-0 bg-black/60 text-[9px] text-white py-0.5 font-bold">หน้าตรง</span>
+              </div>
+            )}
+            {snapshots.left && (
+              <div className="relative rounded-xl overflow-hidden border border-slate-200 aspect-square">
+                <img src={snapshots.left} alt="หันซ้าย" className="w-full h-full object-cover" />
+                <span className="absolute bottom-0 inset-x-0 bg-black/60 text-[9px] text-white py-0.5 font-bold">หันซ้าย</span>
+              </div>
+            )}
+            {snapshots.right && (
+              <div className="relative rounded-xl overflow-hidden border border-slate-200 aspect-square">
+                <img src={snapshots.right} alt="หันขวา" className="w-full h-full object-cover" />
+                <span className="absolute bottom-0 inset-x-0 bg-black/60 text-[9px] text-white py-0.5 font-bold">หันขวา</span>
+              </div>
+            )}
+            {snapshots.smile && (
+              <div className="relative rounded-xl overflow-hidden border border-slate-200 aspect-square">
+                <img src={snapshots.smile} alt="ยิ้ม" className="w-full h-full object-cover" />
+                <span className="absolute bottom-0 inset-x-0 bg-black/60 text-[9px] text-white py-0.5 font-bold">ยิ้ม</span>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onSuccess) onSuccess();
+              onClose();
+            }}
+            className="w-full max-w-xs py-3 rounded-2xl bg-[#0066CC] hover:bg-[#0055AA] text-white font-bold text-sm shadow-sm transition-all active:scale-95 cursor-pointer"
+          >
+            เสร็จสิ้น
+          </button>
+        </div>
+      )}
+
+      {/* Subtle bottom spacer */}
+      <div className="pb-4 text-[11px] text-slate-400">
+        {isCompleted ? '' : `ขั้นตอนที่ ${Math.min(5, currentStepIndex + 1)} จาก 5`}
       </div>
     </div>
   );
