@@ -116,7 +116,7 @@ const CONFIRM_OPTIONS: ChatOption[] = [
 
 const FAQ_OPTIONS: ChatOption[] = [
   { label: '🔒 วิธีสแกนใบหน้าเปิดไม้กั้น', actionValue: 'faq_scan', variant: 'default' },
-  { label: '⏰ ตารางเวลาอนุญาตให้ออก-เข้า', actionValue: 'faq_time', variant: 'default' },
+  { label: '📚 ดูตารางเรียนของห้องฉัน', actionValue: 'faq_schedule', variant: 'default' },
   { label: '🛡️ กฎการอนุมัติ 5 ขั้นตอน', actionValue: 'faq_rules', variant: 'default' },
   { label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' },
 ];
@@ -1370,7 +1370,7 @@ function ChatContent() {
         {
           id: `bot-faq-ans-scan-${Date.now()}`,
           sender: 'bot',
-          text: 'การสแกนใบหน้าเปิดไม้กั้น AI ใช้เทคโนโลยี MediaPipe FaceMesh ตรวจจับ 468 จุดใบหน้า โดยเมื่อคำร้องผ่านการอนุมัติครบ 5 ขั้นแล้ว สามารถเดินมาสแกนที่หน้ากล้อง ณ ป้อม รปภ. ประตู 1 ไม้กั้นจะเปิดอัตโนมัติครับ (มีระบบ Live Trip Mode และกล้องสดตรวจสอบพิกัด GPS ตลอดการเดินทาง)',
+          text: 'การสแกนใบหน้าเปิดไม้กั้น AI ใช้ระบบตรวจจับ 68 จุดใบหน้าและเปรียบเทียบเวกเตอร์ 128 มิติ เมื่อคำร้องผ่านการอนุมัติครบ 5 ขั้นแล้ว สามารถเดินมาสแกนที่หน้ากล้อง ณ ป้อม รปภ. ประตู 1 ไม้กั้นจะเปิดอัตโนมัติครับ (พร้อมระบบ Live Trip Mode ติดตามพิกัด GPS ตลอดการเดินทาง)',
           time: nowTime,
           timestamp: Date.now() + 50,
           dateStr: todayStr,
@@ -1381,28 +1381,85 @@ function ChatContent() {
       return;
     }
 
-    if (opt.actionValue === 'faq_time') {
+    if (opt.actionValue === 'faq_schedule' || opt.actionValue === 'faq_time') {
       setMessages((prev) => [
         ...prev,
         {
-          id: `stu-faq-time-${Date.now()}`,
+          id: `stu-faq-sch-${Date.now()}`,
           sender: 'student',
-          text: 'ตารางเวลาอนุญาตให้ออก-เข้าวิทยาลัย',
+          text: '📚 ดูตารางเรียนของห้องฉัน',
           time: nowTime,
           timestamp: Date.now(),
           dateStr: todayStr,
         },
-        {
-          id: `bot-faq-ans-time-${Date.now()}`,
-          sender: 'bot',
-          text: 'ช่วงเวลาที่ได้รับอนุญาตให้ออกนอกสถานศึกษา:\n• ช่วงพักเที่ยง: 12:00 - 13:00 น.\n• ช่วงบ่าย (กรณีมีธุระจำเป็นหรือพบแพทย์ตามนัด): 13:00 - 16:30 น.\nทั้งนี้ต้องผ่านการเห็นชอบจากครูผู้สอนประจำวิชา ครูที่ปรึกษา และงานปกครองครับ',
-          time: nowTime,
-          timestamp: Date.now() + 50,
-          dateStr: todayStr,
-          poweredBy: 'Google Gemini AI',
-          options: [{ label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' }],
-        },
       ]);
+
+      const studentId = user?.id || 'user-stu-akkaracha';
+      const schCtrl = new AbortController();
+      const schTimer = setTimeout(() => schCtrl.abort(), 10000);
+      try {
+        const res = await fetch(`/api/schedule?student_id=${studentId}`, { signal: schCtrl.signal });
+        clearTimeout(schTimer);
+        const data = await res.json();
+        const dayNames: Record<number, string> = { 1: 'จันทร์', 2: 'อังคาร', 3: 'พุธ', 4: 'พฤหัสบดี', 5: 'ศุกร์' };
+        const allCourses = Array.isArray(data.allCourses) ? data.allCourses : [];
+        const groupLabel = data.group_code || user?.group_code || 'กลุ่มเรียนของคุณ';
+
+        let scheduleMsg = `📚 ตารางเรียนจริงของห้อง ${groupLabel} (ภาคเรียนที่ 2/2569):\n`;
+        if (allCourses.length === 0) {
+          scheduleMsg += '\nยังไม่มีข้อมูลตารางเรียนในระบบสำหรับบัญชีนี้ครับ';
+        } else {
+          for (const d of [1, 2, 3, 4, 5]) {
+            const dayList = allCourses.filter((c: any) => c.day_of_week === d);
+            if (dayList.length === 0) continue;
+            scheduleMsg += `\n📅 วัน${dayNames[d]}:\n`;
+            for (const c of dayList) {
+              const isSelfStudy =
+                /เรียนรู้ด้วยตนเอง|เรียนรู้ด้วยตัวเอง/i.test(c.course_name || '') ||
+                /เรียนรู้ด้วยตนเอง|เรียนรู้ด้วยตัวเอง/i.test(c.room || '');
+              const tName = c.teacher_name
+                ? String(c.teacher_name).replace(/\s*\(.*?\)\s*/g, '').trim()
+                : 'ครูประจำวิชา';
+              scheduleMsg += isSelfStudy
+                ? `• ${c.start_time}-${c.end_time} น. ${c.course_name} (⏭️ ไม่มีครูสอน — ข้ามขั้น 1 ส่งตรงครูที่ปรึกษา)\n`
+                : `• ${c.start_time}-${c.end_time} น. ${c.course_name} (${tName})\n`;
+            }
+          }
+          scheduleMsg += '\n💡 พักเที่ยง 12:00–13:00 น. และคาบเรียนรู้ด้วยตนเอง ระบบจะข้ามขั้นที่ 1 ส่งตรงครูที่ปรึกษาให้อัตโนมัติครับ';
+        }
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-faq-sch-${Date.now()}`,
+            sender: 'bot',
+            text: scheduleMsg.trim(),
+            time: nowTime,
+            timestamp: Date.now() + 50,
+            dateStr: todayStr,
+            poweredBy: 'Google Gemini AI',
+            options: [{ label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' }],
+          },
+        ]);
+      } catch (err) {
+        clearTimeout(schTimer);
+        console.error(err);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-faq-sch-err-${Date.now()}`,
+            sender: 'bot',
+            text: '⚠️ ขาดการเชื่อมต่อชั่วคราว ไม่สามารถดึงตารางเรียนได้ กรุณาลองใหม่อีกครั้งครับ',
+            time: nowTime,
+            timestamp: Date.now() + 50,
+            dateStr: todayStr,
+            options: [
+              { label: '🔄 ลองดึงตารางเรียนอีกครั้ง', actionValue: 'faq_schedule', variant: 'primary' },
+              { label: '🏠 กลับสู่เมนูหลัก', actionValue: 'act_main_menu', variant: 'home' },
+            ],
+          },
+        ]);
+      }
       return;
     }
 
