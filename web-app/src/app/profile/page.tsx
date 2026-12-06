@@ -293,10 +293,10 @@ export default function ProfilePage() {
 
       {/* Right Column: Settings Card & Logout */}
       <div className="space-y-4">
-        {/* Settings Card ("การเชื่อมต่อผู้ปกครอง & ไม้กั้นอัตโนมัติ") */}
+        {/* Settings Card ("ข้อมูลที่ปรึกษา & การตั้งค่าใบหน้า") */}
         <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-4">
         <h4 className="text-xs font-bold text-slate-800">
-          การเชื่อมต่อผู้ปกครอง & ไม้กั้นอัตโนมัติ
+          ข้อมูลที่ปรึกษา & การตั้งค่าใบหน้า
         </h4>
 
         {/* Row 1: Advisor Connected */}
@@ -313,58 +313,6 @@ export default function ProfilePage() {
           <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 text-[11px] font-semibold rounded-full border border-emerald-200">
             เชื่อมต่อแล้ว
           </span>
-        </div>
-
-        {/* Row 2: Auto Open Gate Switch */}
-        <div className="flex items-center justify-between py-1">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0066CC] flex items-center justify-center">
-              <ScanFace className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-xs font-bold text-slate-800">เปิดไม้กั้นอัตโนมัติเมื่อสแกนใบหน้า</p>
-              <p className="text-[10px] text-slate-400">เฉพาะช่วงเวลาที่ได้รับอนุมัติในแชท</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setAutoOpenGate(!autoOpenGate)}
-            className={`w-11 h-6 rounded-full transition-colors relative ${
-              autoOpenGate ? 'bg-[#0066CC]' : 'bg-slate-200'
-            }`}
-          >
-            <span
-              className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white transition-transform ${
-                autoOpenGate ? 'translate-x-5' : ''
-              }`}
-            ></span>
-          </button>
-        </div>
-
-        {/* Row 3: Notify Parents Switch */}
-        <div className="flex items-center justify-between py-1">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-              <Bell className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-xs font-bold text-slate-800">แจ้งเตือนผู้ปกครองเมื่อผ่านไม้กั้น</p>
-              <p className="text-[10px] text-slate-400">ส่งเวลาเข้า-ออกไปยัง LINE ผู้ปกครอง</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setNotifyParents(!notifyParents)}
-            className={`w-11 h-6 rounded-full transition-colors relative ${
-              notifyParents ? 'bg-[#0066CC]' : 'bg-slate-200'
-            }`}
-          >
-            <span
-              className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white transition-transform ${
-                notifyParents ? 'translate-x-5' : ''
-              }`}
-            ></span>
-          </button>
         </div>
 
         {/* Row 4: Re-enroll Face */}
