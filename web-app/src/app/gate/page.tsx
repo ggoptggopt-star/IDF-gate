@@ -10,8 +10,9 @@ import {
   detectSingleFaceFromVideo,
   extractFaceDescriptorFromImageSrc,
   findBestFaceMatch,
+  STRICT_FACE_LOGIN_THRESHOLD,
+  STRICT_FACE_MIN_MARGIN,
   EnrolledFaceRecord,
-  FaceDetectionResult,
 } from '@/lib/faceRecognition';
 import {
   ChevronLeft,
@@ -70,6 +71,12 @@ export default function GatePage() {
   const isScanningRef = useRef(false);
   const gateStateRef = useRef<'closed' | 'opening' | 'open' | 'closing'>('closed');
   const cooldownUntilRef = useRef<number>(0);
+  const matchStreakRef = useRef<{ userId: string | null; descriptors: number[][] }>({
+    userId: null,
+    descriptors: [],
+  });
+  const unknownStreakRef = useRef<number>(0);
+  const REQUIRED_GATE_STREAK = 3;
 
   // Verification result
   const [scanResult, setScanResult] = useState<{
@@ -343,8 +350,20 @@ export default function GatePage() {
     setDetectedDirection('auto');
   };
 
-  // Verify a detected real face descriptor against enrolled students + active leave requests
-  const verifyDetectedFace = async (detection: FaceDetectionResult) => {
+  // Helper: average multiple 128-D descriptors for noise reduction
+  const averageDescriptors = (vectors: number[][]): number[] => {
+    const avg = new Array(128).fill(0);
+    for (const vec of vectors) {
+      for (let d = 0; d < 128; d++) avg[d] += vec[d] / vectors.length;
+    }
+    return avg;
+  };
+
+  // Verify a real 128-D face descriptor directly on the server (/api/gate/verify-face)
+  const verifyDescriptorOnServer = async (
+    descriptor: number[],
+    fallbackStudent?: EnrolledFaceRecord | null
+  ) => {
     if (isScanningRef.current) return;
     isScanningRef.current = true;
     setIsScanning(true);
@@ -367,40 +386,28 @@ export default function GatePage() {
         return;
       }
 
-      const match = findBestFaceMatch(detection.descriptor, enrolled, 0.55);
-
-      if (!match.matched || !match.student) {
-        setScanResult({
-          authorized: false,
-          message: 'ไม่พบข้อมูลใบหน้าในระบบ (บุคคลภายนอกหรือยังไม่ได้ลงทะเบียนใบหน้า)',
-          similarityScore: Math.round(match.similarityScore * 1000) / 10,
-        });
-        setLedStatus('red');
-        setLcdLine1('UNKNOWN FACE');
-        setLcdLine2('ACCESS DENIED');
-        sendHardwareDeny('UNKNOWN FACE');
-        cooldownUntilRef.current = Date.now() + 3500;
-        setTimeout(() => {
-          if (gateStateRef.current === 'closed') {
-            setLcdLine1('SMART GATE PASS');
-            setLcdLine2('GATE 1: READY');
-          }
-        }, 3000);
-        return;
-      }
-
-      // Matched a real enrolled student -> verify their active leave request & auto direction
+      // Send real 128-D descriptor to server — server performs authoritative 128-D match & auth check
       const res = await fetch('/api/gate/verify-face', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          student_id: match.student.user_id,
+          descriptor,
           direction: 'auto',
-          similarity_score: match.similarityScore,
+          guard_id: user?.id,
         }),
       });
 
       const data = await res.json();
+
+      if (res.status === 401 || res.status === 403) {
+        setScanResult({
+          authorized: false,
+          message: data.error || 'เซสชันเจ้าหน้าที่หมดอายุ กรุณาเข้าสู่ระบบใหม่',
+        });
+        cooldownUntilRef.current = Date.now() + 4000;
+        return;
+      }
+
       if (data.direction === 'exit' || data.direction === 'return') {
         setDetectedDirection(data.direction);
       }
@@ -412,30 +419,43 @@ export default function GatePage() {
           studentName: data.student.full_name,
           requestCode: data.request.request_code,
           requestId: data.request.id,
-          similarityScore: Math.round(data.similarity_score * 1000) / 10,
+          similarityScore: Math.round((data.similarity_score || 0) * 1000) / 10,
         });
 
         cooldownUntilRef.current = Date.now() + 6500;
         triggerGateOpen(
           data.student?.full_name || 'STUDENT',
           data.request?.request_code || '#PASS-AI',
-          data.student?.student_code || match.student.student_code || '',
+          data.student?.student_code || fallbackStudent?.student_code || '',
           data.direction === 'return' ? 'return' : 'exit'
         );
         await Promise.all([fetchLogs(), fetchGateReadyCount()]);
       } else {
+        const displayName = data.student?.full_name || fallbackStudent?.full_name;
+        const isUnknownFace = !data.student;
         setScanResult({
           authorized: false,
-          message: `${match.student.full_name}: ${data.reason || 'ยังไม่มีคำร้องที่อนุมัติครบ 5 ขั้น'}`,
-          studentName: match.student.full_name,
-          similarityScore: Math.round(match.similarityScore * 1000) / 10,
+          message: displayName
+            ? `${displayName}: ${data.reason || 'ยังไม่มีคำร้องที่อนุมัติครบ 5 ขั้น'}`
+            : data.reason || 'ไม่พบข้อมูลใบหน้าในระบบ (บุคคลภายนอกหรือยังไม่ได้ลงทะเบียนใบหน้า)',
+          studentName: displayName,
+          similarityScore:
+            typeof data.similarity_score === 'number'
+              ? Math.round(data.similarity_score * 1000) / 10
+              : undefined,
         });
 
-        cooldownUntilRef.current = Date.now() + 4500;
+        cooldownUntilRef.current = Date.now() + (isUnknownFace ? 3500 : 4500);
         setLedStatus('red');
-        setLcdLine1('ACCESS DENIED');
-        setLcdLine2(data.reason ? data.reason.slice(0, 16) : 'NO ACTIVE PASS');
-        sendHardwareDeny('NO ACTIVE PASS');
+        setLcdLine1(isUnknownFace ? 'UNKNOWN FACE' : 'ACCESS DENIED');
+        setLcdLine2(
+          isUnknownFace
+            ? 'ACCESS DENIED'
+            : data.reason
+            ? data.reason.slice(0, 16)
+            : 'NO ACTIVE PASS'
+        );
+        sendHardwareDeny(isUnknownFace ? 'UNKNOWN FACE' : 'NO ACTIVE PASS');
         setTimeout(() => {
           if (gateStateRef.current === 'closed') {
             setLcdLine1('SMART GATE PASS');
@@ -447,12 +467,14 @@ export default function GatePage() {
       console.error('Face verification error:', err);
       cooldownUntilRef.current = Date.now() + 3000;
     } finally {
+      matchStreakRef.current = { userId: null, descriptors: [] };
+      unknownStreakRef.current = 0;
       isScanningRef.current = false;
       setIsScanning(false);
     }
   };
 
-  // Manual Face Scan Button Handler
+  // Manual Face Scan Button Handler (collects 3 high-quality frames then verifies on server)
   const handleVerifyScan = async () => {
     if (!cameraActive || !videoRef.current) {
       setScanResult({
@@ -470,21 +492,42 @@ export default function GatePage() {
     }
 
     isScanningRef.current = false; // Allow immediate manual trigger
-    const det = await detectSingleFaceFromVideo(videoRef.current);
-    if (!det) {
-      setScanResult({
-        authorized: false,
-        message: 'ไม่พบใบหน้าหน้ากล้อง กรุณายืนให้เห็นใบหน้าชัดเจนในกรอบครับ',
-      });
-      return;
+    const captured: number[][] = [];
+    const videoEl = videoRef.current;
+    const minFaceWidth = (videoEl.videoWidth || 640) * 0.15;
+
+    for (let i = 0; i < REQUIRED_GATE_STREAK; i++) {
+      const det = await detectSingleFaceFromVideo(videoEl);
+      if (!det) {
+        setScanResult({
+          authorized: false,
+          message: 'ไม่พบใบหน้าหน้ากล้อง กรุณายืนให้เห็นใบหน้าชัดเจนในกรอบครับ',
+        });
+        return;
+      }
+      if (det.score < 0.70 || det.box.width < minFaceWidth) {
+        setScanResult({
+          authorized: false,
+          message: 'ใบหน้าอยู่ไกลหรือเบลอเกินไป กรุณาขยับเข้ามาใกล้กล้องและให้แสงสว่างเพียงพอครับ',
+        });
+        return;
+      }
+      captured.push(Array.from(det.descriptor));
+      if (i < REQUIRED_GATE_STREAK - 1) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
     }
-    await verifyDetectedFace(det);
+
+    const avgDesc = averageDescriptors(captured);
+    await verifyDescriptorOnServer(avgDesc);
   };
 
-  // Real-time Auto-Scan & Bounding Box Loop when Camera is ON
+  // Real-time Auto-Scan & Bounding Box Loop when Camera is ON (Strict 3-frame confirmation)
   useEffect(() => {
     if (!cameraActive || !modelsReady) {
       setLiveFaceLabel(null);
+      matchStreakRef.current = { userId: null, descriptors: [] };
+      unknownStreakRef.current = 0;
       if (overlayCanvasRef.current) {
         const ctx = overlayCanvasRef.current.getContext('2d');
         ctx?.clearRect(0, 0, overlayCanvasRef.current.width, overlayCanvasRef.current.height);
@@ -515,38 +558,109 @@ export default function GatePage() {
               ctx.clearRect(0, 0, canvas.width, canvas.height);
 
               if (det) {
-                const enrolled = enrolledFacesRef.current.filter(
-                  (e) => e.embedding_vector && e.embedding_vector.length === 128
-                );
-                const match = findBestFaceMatch(det.descriptor, enrolled, 0.55);
                 const { x, y, width, height } = det.box;
-                const isKnown = match.matched && match.student;
+                const minFaceWidth = video.videoWidth * 0.15;
+                const isGoodQuality = det.score >= 0.70 && width >= minFaceWidth;
 
-                ctx.strokeStyle = isKnown ? '#10b981' : '#f43f5e';
-                ctx.lineWidth = 3;
-                ctx.strokeRect(x, y, width, height);
+                if (!isGoodQuality) {
+                  matchStreakRef.current = { userId: null, descriptors: [] };
+                  unknownStreakRef.current = 0;
+                  const warnText = 'ขยับหน้าเข้ามาใกล้กล้องอีกนิด';
+                  setLiveFaceLabel(warnText);
+                  ctx.strokeStyle = '#f59e0b';
+                  ctx.lineWidth = 3;
+                  ctx.strokeRect(x, y, width, height);
+                  ctx.font = 'bold 14px sans-serif';
+                  const textW = ctx.measureText(warnText).width;
+                  ctx.fillStyle = 'rgba(245, 158, 11, 0.92)';
+                  ctx.fillRect(x, Math.max(0, y - 24), textW + 14, 22);
+                  ctx.fillStyle = '#ffffff';
+                  ctx.fillText(warnText, x + 7, Math.max(15, y - 8));
+                } else {
+                  const enrolled = enrolledFacesRef.current.filter(
+                    (e) => e.embedding_vector && e.embedding_vector.length === 128
+                  );
+                  const match = findBestFaceMatch(
+                    det.descriptor,
+                    enrolled,
+                    STRICT_FACE_LOGIN_THRESHOLD,
+                    STRICT_FACE_MIN_MARGIN
+                  );
+                  const isKnown = Boolean(match.matched && match.student);
 
-                const labelText = isKnown
-                  ? `${match.student!.full_name} (${Math.round(match.similarityScore * 100)}%)`
-                  : 'ไม่พบใบหน้าในระบบ';
-                setLiveFaceLabel(labelText);
+                  const canScanNow =
+                    !isScanningRef.current &&
+                    gateStateRef.current === 'closed' &&
+                    Date.now() > cooldownUntilRef.current;
 
-                ctx.font = 'bold 14px sans-serif';
-                const textW = ctx.measureText(labelText).width;
-                ctx.fillStyle = isKnown ? 'rgba(16, 185, 129, 0.9)' : 'rgba(244, 63, 94, 0.9)';
-                ctx.fillRect(x, Math.max(0, y - 24), textW + 14, 22);
-                ctx.fillStyle = '#ffffff';
-                ctx.fillText(labelText, x + 7, Math.max(15, y - 8));
+                  let labelText = '';
+                  let boxColor = '#f43f5e';
+                  let bgColor = 'rgba(244, 63, 94, 0.9)';
 
-                // Auto-Scan trigger when face detected & not in cooldown & gate closed
-                if (
-                  !isScanningRef.current &&
-                  gateStateRef.current === 'closed' &&
-                  Date.now() > cooldownUntilRef.current
-                ) {
-                  await verifyDetectedFace(det);
+                  if (isKnown && match.student) {
+                    unknownStreakRef.current = 0;
+                    if (canScanNow) {
+                      if (matchStreakRef.current.userId === match.student.user_id) {
+                        matchStreakRef.current.descriptors.push(Array.from(det.descriptor));
+                      } else {
+                        matchStreakRef.current = {
+                          userId: match.student.user_id,
+                          descriptors: [Array.from(det.descriptor)],
+                        };
+                      }
+                    }
+
+                    const streakLen = matchStreakRef.current.descriptors.length;
+                    if (canScanNow && streakLen < REQUIRED_GATE_STREAK) {
+                      boxColor = '#0ea5e9';
+                      bgColor = 'rgba(14, 165, 233, 0.92)';
+                      labelText = `กำลังยืนยัน (${streakLen}/${REQUIRED_GATE_STREAK}) ${match.student.full_name}`;
+                    } else {
+                      boxColor = '#10b981';
+                      bgColor = 'rgba(16, 185, 129, 0.92)';
+                      labelText = `${match.student.full_name} (${Math.round(match.similarityScore * 100)}%)`;
+                    }
+
+                    setLiveFaceLabel(labelText);
+                    ctx.strokeStyle = boxColor;
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(x, y, width, height);
+                    ctx.font = 'bold 14px sans-serif';
+                    const textW = ctx.measureText(labelText).width;
+                    ctx.fillStyle = bgColor;
+                    ctx.fillRect(x, Math.max(0, y - 24), textW + 14, 22);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(labelText, x + 7, Math.max(15, y - 8));
+
+                    if (canScanNow && streakLen >= REQUIRED_GATE_STREAK) {
+                      const avgDesc = averageDescriptors(matchStreakRef.current.descriptors);
+                      await verifyDescriptorOnServer(avgDesc, match.student);
+                    }
+                  } else {
+                    matchStreakRef.current = { userId: null, descriptors: [] };
+                    if (canScanNow) {
+                      unknownStreakRef.current += 1;
+                    }
+                    labelText = 'ไม่พบใบหน้าในระบบ';
+                    setLiveFaceLabel(labelText);
+                    ctx.strokeStyle = boxColor;
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(x, y, width, height);
+                    ctx.font = 'bold 14px sans-serif';
+                    const textW = ctx.measureText(labelText).width;
+                    ctx.fillStyle = bgColor;
+                    ctx.fillRect(x, Math.max(0, y - 24), textW + 14, 22);
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText(labelText, x + 7, Math.max(15, y - 8));
+
+                    if (canScanNow && unknownStreakRef.current >= REQUIRED_GATE_STREAK) {
+                      await verifyDescriptorOnServer(Array.from(det.descriptor), null);
+                    }
+                  }
                 }
               } else {
+                matchStreakRef.current = { userId: null, descriptors: [] };
+                unknownStreakRef.current = 0;
                 setLiveFaceLabel(null);
               }
             }
@@ -557,11 +671,11 @@ export default function GatePage() {
       }
 
       if (!cancelled) {
-        timerId = setTimeout(runLoop, 700);
+        timerId = setTimeout(runLoop, 450);
       }
     };
 
-    timerId = setTimeout(runLoop, 500);
+    timerId = setTimeout(runLoop, 450);
 
     return () => {
       cancelled = true;

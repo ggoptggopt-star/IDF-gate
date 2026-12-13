@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { queryOne, execute } from '@/lib/db';
+import { query, queryOne, execute } from '@/lib/db';
+import { requireRoles } from '@/lib/auth';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
 import {
@@ -10,33 +11,105 @@ import {
   RETURN_GRACE_MINUTES,
 } from '@/lib/requestExpiry';
 
+const GATE_FACE_MATCH_THRESHOLD = 0.40;
+const GATE_FACE_MIN_MARGIN = 0.06;
+
+function euclideanDistance(a: number[], b: number[]): number {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) {
+    const diff = a[i] - b[i];
+    sum += diff * diff;
+  }
+  return Math.sqrt(sum);
+}
+
 export async function POST(req: NextRequest) {
   try {
+    const auth = requireRoles(req, ['admin', 'guard']);
+    if (auth.error) return auth.error;
+
     expireOutdatedRequests();
     const body = await req.json();
     const {
-      student_id,
+      descriptor,
       direction = 'auto', // 'auto', 'exit', or 'return'
-      similarity_score = 0.945,
       trigger_type = 'ai_auto',
       guard_id,
-      mock_scenario, // 'A', 'B', 'C', 'D' for quick demo selection
     } = body;
 
-    let targetStudentId = student_id;
-
-    // Handle mock scenarios
-    if (mock_scenario === 'A') {
-      targetStudentId = 'user-stu-akkaracha';
-    } else if (mock_scenario === 'B') {
-      targetStudentId = 'user-stu-nattaphon';
-    } else if (mock_scenario === 'D') {
-      targetStudentId = 'user-stu-vc3-demo';
+    if (!Array.isArray(descriptor) || descriptor.length !== 128) {
+      return NextResponse.json(
+        { success: false, authorized: false, reason: 'ข้อมูลเวกเตอร์ใบหน้า 128 มิติไม่ถูกต้อง' },
+        { status: 400 }
+      );
     }
 
-    if (!targetStudentId) {
-      return NextResponse.json({ success: false, authorized: false, reason: 'ไม่พบข้อมูลใบหน้าในระบบ' }, { status: 400 });
+    const numericDescriptor = descriptor.map(Number);
+    if (numericDescriptor.some((v) => !Number.isFinite(v))) {
+      return NextResponse.json(
+        { success: false, authorized: false, reason: 'ค่าเวกเตอร์ใบหน้าไม่ถูกต้อง' },
+        { status: 400 }
+      );
     }
+
+    const norm = Math.sqrt(numericDescriptor.reduce((acc, v) => acc + v * v, 0));
+    if (norm < 0.2 || norm > 3.0) {
+      return NextResponse.json(
+        { success: false, authorized: false, reason: 'ค่าเวกเตอร์ใบหน้าไม่อยู่ในช่วงปกติ' },
+        { status: 400 }
+      );
+    }
+
+    const enrolledRows = query<{ user_id: string; embedding_vector: string }>(`
+      SELECT fe.user_id, fe.embedding_vector
+      FROM face_embeddings fe
+      JOIN users u ON fe.user_id = u.id
+      WHERE fe.is_active = 1 AND u.is_active = 1 AND fe.embedding_vector IS NOT NULL
+    `);
+
+    let bestUserId: string | null = null;
+    let bestDistance = Infinity;
+    let secondBestDistance = Infinity;
+
+    for (const row of enrolledRows) {
+      try {
+        const parsed = JSON.parse(row.embedding_vector);
+        if (!Array.isArray(parsed) || parsed.length !== 128) continue;
+        const vec = parsed.map(Number);
+        if (vec.some((v) => !Number.isFinite(v))) continue;
+        const dist = euclideanDistance(numericDescriptor, vec);
+        if (dist < bestDistance) {
+          if (bestUserId && bestUserId !== row.user_id) {
+            secondBestDistance = bestDistance;
+          }
+          bestDistance = dist;
+          bestUserId = row.user_id;
+        } else if (bestUserId && row.user_id !== bestUserId && dist < secondBestDistance) {
+          secondBestDistance = dist;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    const similarity_score = Number.isFinite(bestDistance)
+      ? Math.max(0, Math.min(0.999, Number((1 - bestDistance * 0.7).toFixed(4))))
+      : 0;
+
+    const hasSufficientMargin =
+      !Number.isFinite(secondBestDistance) || secondBestDistance - bestDistance >= GATE_FACE_MIN_MARGIN;
+
+    if (!bestUserId || bestDistance > GATE_FACE_MATCH_THRESHOLD || !hasSufficientMargin) {
+      return NextResponse.json({
+        success: true,
+        authorized: false,
+        reason: 'ไม่พบข้อมูลใบหน้าในระบบ (บุคคลภายนอกหรือยังไม่ได้ลงทะเบียนใบหน้า)',
+        similarity_score,
+      });
+    }
+
+    const targetStudentId = bestUserId;
+    const resolvedGuardId = guard_id || auth.session.id;
 
     // Lookup student
     const student = queryOne(`
@@ -195,7 +268,7 @@ export async function POST(req: NextRequest) {
       100.9985,
       similarity_score,
       trigger_type,
-      guard_id || null,
+      resolvedGuardId || null,
       nowStr
     );
 
