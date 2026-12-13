@@ -20,8 +20,12 @@ export interface FaceMatchResult {
   matched: boolean;
   student: EnrolledFaceRecord | null;
   distance: number;
+  secondBestDistance: number;
   similarityScore: number; // 0..1
 }
+
+export const STRICT_FACE_LOGIN_THRESHOLD = 0.40;
+export const STRICT_FACE_MIN_MARGIN = 0.06;
 
 let faceApiModule: any = null;
 let modelsLoadedPromise: Promise<void> | null = null;
@@ -58,8 +62,8 @@ export async function detectSingleFaceFromVideo(
   await loadFaceModels();
   const faceapi = await getFaceApi();
   const options = new faceapi.TinyFaceDetectorOptions({
-    inputSize: 320,
-    scoreThreshold: 0.45,
+    inputSize: 416,
+    scoreThreshold: 0.55,
   });
 
   const det = await faceapi
@@ -123,17 +127,24 @@ export function euclideanDistance(a: ArrayLike<number>, b: ArrayLike<number>): n
 export function findBestFaceMatch(
   liveDescriptor: Float32Array | number[],
   enrolledList: EnrolledFaceRecord[],
-  maxDistanceThreshold = 0.55
+  maxDistanceThreshold = STRICT_FACE_LOGIN_THRESHOLD,
+  minMargin = STRICT_FACE_MIN_MARGIN
 ): FaceMatchResult {
   let bestStudent: EnrolledFaceRecord | null = null;
   let bestDistance = Infinity;
+  let secondBestDistance = Infinity;
 
   for (const stu of enrolledList) {
     if (!stu.embedding_vector || stu.embedding_vector.length !== 128) continue;
     const dist = euclideanDistance(liveDescriptor, stu.embedding_vector);
     if (dist < bestDistance) {
+      if (bestStudent && bestStudent.user_id !== stu.user_id) {
+        secondBestDistance = bestDistance;
+      }
       bestDistance = dist;
       bestStudent = stu;
+    } else if (bestStudent && stu.user_id !== bestStudent.user_id && dist < secondBestDistance) {
+      secondBestDistance = dist;
     }
   }
 
@@ -142,11 +153,15 @@ export function findBestFaceMatch(
     ? Math.max(0, Math.min(0.999, 1 - bestDistance * 0.7))
     : 0;
 
-  if (bestStudent && bestDistance <= maxDistanceThreshold) {
+  const hasSufficientMargin =
+    !Number.isFinite(secondBestDistance) || secondBestDistance - bestDistance >= minMargin;
+
+  if (bestStudent && bestDistance <= maxDistanceThreshold && hasSufficientMargin) {
     return {
       matched: true,
       student: bestStudent,
       distance: bestDistance,
+      secondBestDistance,
       similarityScore,
     };
   }
@@ -155,6 +170,7 @@ export function findBestFaceMatch(
     matched: false,
     student: null,
     distance: bestDistance,
+    secondBestDistance,
     similarityScore,
   };
 }

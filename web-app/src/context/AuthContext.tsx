@@ -95,46 +95,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const loginWithFace = async (userId?: string, remember = true, descriptor?: number[]): Promise<boolean> => {
-    let targetUser: User | undefined;
+  const loginWithFace = async (_userId?: string, remember = true, descriptor?: number[]): Promise<boolean> => {
+    // Strictly require server-side 128-D face verification — never fall back to client userId
+    if (!descriptor || descriptor.length !== 128) {
+      return false;
+    }
 
-    if (descriptor && descriptor.length === 128) {
-      try {
-        const res = await fetch('/api/auth/face-login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ descriptor }),
-        });
-        const data = await res.json();
-        if (data.success && data.user) {
-          targetUser = data.user;
-        }
-      } catch (err) {
-        console.error('Face login API error:', err);
+    try {
+      const res = await fetch('/api/auth/face-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ descriptor }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.user) {
+        return false;
       }
-    }
 
-    if (!targetUser) {
-      targetUser = userId
-        ? users.find((u) => u.id === userId)
-        : users.find((u) => u.role === 'student');
-    }
-
-    if (targetUser) {
-      setUser(targetUser);
+      const verifiedUser: User = data.user;
+      setUser(verifiedUser);
       if (typeof window !== 'undefined') {
         if (remember) {
-          localStorage.setItem('sgp_user_id', targetUser.id);
+          localStorage.setItem('sgp_user_id', verifiedUser.id);
           localStorage.setItem('sgp_remember_device', 'true');
         } else {
-          sessionStorage.setItem('sgp_user_id', targetUser.id);
+          sessionStorage.setItem('sgp_user_id', verifiedUser.id);
           localStorage.removeItem('sgp_user_id');
         }
         localStorage.removeItem('sgp_logged_out');
       }
       return true;
+    } catch (err) {
+      console.error('Face login API error:', err);
+      return false;
     }
-    return false;
   };
 
   const switchRole = (identifier: string) => {

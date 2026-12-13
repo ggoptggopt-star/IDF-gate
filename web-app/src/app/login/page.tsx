@@ -10,6 +10,8 @@ import {
   detectSingleFaceFromVideo,
   extractFaceDescriptorFromImageSrc,
   findBestFaceMatch,
+  STRICT_FACE_LOGIN_THRESHOLD,
+  STRICT_FACE_MIN_MARGIN,
   EnrolledFaceRecord,
 } from '@/lib/faceRecognition';
 
@@ -144,36 +146,94 @@ export default function LoginPage() {
         return;
       }
 
-      setFaceScanMessage('กรุณามองตรงไปที่กล้อง กำลังตรวจจับใบหน้า...');
+      setFaceScanMessage('กรุณามองตรงไปที่กล้องและขยับหน้าให้อยู่ในกรอบ...');
 
-      // Try up to 15 frames (~7.5s) to detect and match a real face
-      for (let attempt = 0; attempt < 15 && faceLoginActiveRef.current; attempt++) {
-        await new Promise((r) => setTimeout(r, 500));
+      // Strict multi-frame verification: require 3 consecutive matching frames of the same person
+      const REQUIRED_STREAK = 3;
+      let streakUserId: string | null = null;
+      let streakDescriptors: number[][] = [];
+
+      for (let attempt = 0; attempt < 20 && faceLoginActiveRef.current; attempt++) {
+        await new Promise((r) => setTimeout(r, 450));
         if (!faceLoginActiveRef.current || !faceLoginVideoRef.current) break;
 
-        const det = await detectSingleFaceFromVideo(faceLoginVideoRef.current);
-        if (!det) continue;
+        const videoEl = faceLoginVideoRef.current;
+        const det = await detectSingleFaceFromVideo(videoEl);
+        if (!det) {
+          streakUserId = null;
+          streakDescriptors = [];
+          setFaceScanMessage('กำลังค้นหาใบหน้า กรุณามองตรงไปที่กล้อง...');
+          continue;
+        }
 
-        const match = findBestFaceMatch(det.descriptor, validEnrolled, 0.55);
+        // Reject blurry / low-confidence or too-small distant faces
+        const minFaceWidth = (videoEl.videoWidth || 640) * 0.18;
+        if (det.score < 0.70 || det.box.width < minFaceWidth) {
+          streakUserId = null;
+          streakDescriptors = [];
+          setFaceScanMessage('กรุณาขยับใบหน้าเข้ามาใกล้กล้องและให้แสงสว่างเพียงพอ...');
+          continue;
+        }
+
+        const match = findBestFaceMatch(
+          det.descriptor,
+          validEnrolled,
+          STRICT_FACE_LOGIN_THRESHOLD,
+          STRICT_FACE_MIN_MARGIN
+        );
+
         if (match.matched && match.student) {
-          stopFaceLoginCamera();
-          setMatchedStudentName(match.student.full_name);
-          setFaceScanState('matched');
-          setFaceScanMessage(`ยืนยันใบหน้าสำเร็จ (${Math.round(match.similarityScore * 100)}%)`);
+          if (streakUserId === match.student.user_id) {
+            streakDescriptors.push(Array.from(det.descriptor));
+          } else {
+            streakUserId = match.student.user_id;
+            streakDescriptors = [Array.from(det.descriptor)];
+          }
+
+          if (streakDescriptors.length < REQUIRED_STREAK) {
+            setFaceScanMessage(
+              `กำลังยืนยันตัวตน (${streakDescriptors.length}/${REQUIRED_STREAK}) กรุณานิ่งสักครู่...`
+            );
+            continue;
+          }
+
+          // Average the 3 consecutive 128-D descriptors for noise reduction & send to server
+          const avgDescriptor = new Array(128).fill(0);
+          for (const vec of streakDescriptors) {
+            for (let d = 0; d < 128; d++) avgDescriptor[d] += vec[d] / streakDescriptors.length;
+          }
+
           const matchedId = match.student.user_id;
+          const matchedName = match.student.full_name;
           const matchedUser = users.find((u) => u.id === matchedId);
-          const liveDescriptor = Array.from(det.descriptor);
-          setTimeout(async () => {
-            await loginWithFace(matchedId, rememberMe, liveDescriptor);
-            setShowFaceModal(false);
-            if (matchedUser?.role === 'admin' || matchedUser?.role === 'guard') {
-              router.push('/gate');
-            } else {
-              router.push('/chat');
-            }
-          }, 1100);
-          return;
+
+          setFaceScanMessage('กำลังตรวจสอบสิทธิ์กับเซิร์ฟเวอร์...');
+          const ok = await loginWithFace(matchedId, rememberMe, avgDescriptor);
+          if (!faceLoginActiveRef.current) return;
+
+          if (ok) {
+            stopFaceLoginCamera();
+            setMatchedStudentName(matchedName);
+            setFaceScanState('matched');
+            setFaceScanMessage(`ยืนยันใบหน้าสำเร็จ (${Math.round(match.similarityScore * 100)}%)`);
+            setTimeout(() => {
+              setShowFaceModal(false);
+              if (matchedUser?.role === 'admin' || matchedUser?.role === 'guard') {
+                router.push('/gate');
+              } else {
+                router.push('/chat');
+              }
+            }, 900);
+            return;
+          } else {
+            // Server rejected face match — reset streak and keep scanning / fail
+            streakUserId = null;
+            streakDescriptors = [];
+            setFaceScanMessage('ใบหน้าไม่ตรงกับข้อมูลยืนยันบนเซิร์ฟเวอร์ กำลังตรวจสอบซ้ำ...');
+          }
         } else {
+          streakUserId = null;
+          streakDescriptors = [];
           setFaceScanMessage('พบใบหน้าแต่ยังไม่ตรงกับบัญชีในระบบ กำลังตรวจสอบซ้ำ...');
         }
       }

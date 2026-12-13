@@ -3,7 +3,8 @@ import { query, queryOne } from '@/lib/db';
 import { setSessionCookie } from '@/lib/auth';
 import { User } from '@/types';
 
-const FACE_MATCH_THRESHOLD = 0.56;
+const FACE_MATCH_THRESHOLD = 0.40;
+const FACE_MIN_MARGIN = 0.06;
 
 function euclideanDistance(a: number[], b: number[]): number {
   let sum = 0;
@@ -27,9 +28,17 @@ export async function POST(req: NextRequest) {
     }
 
     const numericDescriptor = descriptor.map(Number);
-    if (numericDescriptor.some((v) => Number.isNaN(v))) {
+    if (numericDescriptor.some((v) => !Number.isFinite(v))) {
       return NextResponse.json(
         { success: false, error: 'ค่าเวกเตอร์ใบหน้าไม่ถูกต้อง' },
+        { status: 400 }
+      );
+    }
+
+    const norm = Math.sqrt(numericDescriptor.reduce((acc, v) => acc + v * v, 0));
+    if (norm < 0.2 || norm > 3.0) {
+      return NextResponse.json(
+        { success: false, error: 'ค่าเวกเตอร์ใบหน้าไม่อยู่ในช่วงปกติ' },
         { status: 400 }
       );
     }
@@ -38,27 +47,38 @@ export async function POST(req: NextRequest) {
       SELECT fe.user_id, fe.embedding_vector
       FROM face_embeddings fe
       JOIN users u ON fe.user_id = u.id
-      WHERE u.is_active = 1
+      WHERE fe.is_active = 1 AND u.is_active = 1 AND fe.embedding_vector IS NOT NULL
     `);
 
     let bestUserId: string | null = null;
     let bestDistance = Infinity;
+    let secondBestDistance = Infinity;
 
     for (const row of rows) {
       try {
         const parsed = JSON.parse(row.embedding_vector);
         if (!Array.isArray(parsed) || parsed.length !== 128) continue;
-        const dist = euclideanDistance(numericDescriptor, parsed.map(Number));
+        const vec = parsed.map(Number);
+        if (vec.some((v) => !Number.isFinite(v))) continue;
+        const dist = euclideanDistance(numericDescriptor, vec);
         if (dist < bestDistance) {
+          if (bestUserId && bestUserId !== row.user_id) {
+            secondBestDistance = bestDistance;
+          }
           bestDistance = dist;
           bestUserId = row.user_id;
+        } else if (bestUserId && row.user_id !== bestUserId && dist < secondBestDistance) {
+          secondBestDistance = dist;
         }
       } catch {
         continue;
       }
     }
 
-    if (!bestUserId || bestDistance > FACE_MATCH_THRESHOLD) {
+    const hasSufficientMargin =
+      !Number.isFinite(secondBestDistance) || secondBestDistance - bestDistance >= FACE_MIN_MARGIN;
+
+    if (!bestUserId || bestDistance > FACE_MATCH_THRESHOLD || !hasSufficientMargin) {
       return NextResponse.json(
         { success: false, error: 'ไม่พบใบหน้าที่ตรงกับบัญชีในระบบ กรุณาลองใหม่หรือเข้าสู่ระบบด้วยรหัสผ่าน' },
         { status: 401 }
