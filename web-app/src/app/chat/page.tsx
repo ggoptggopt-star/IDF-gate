@@ -18,6 +18,8 @@ import {
   UserCheck,
   XCircle,
   RotateCcw,
+  Zap,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { compressImageFile } from '@/lib/imageCompressor';
@@ -251,6 +253,83 @@ function ChatContent() {
   const userStep = getApproverStep(user?.role);
   const isApprover = userStep > 0 || user?.role === 'admin';
   const isGuard = user?.role === 'guard';
+  const [testPassBusy, setTestPassBusy] = useState<'create' | 'delete' | null>(null);
+
+  const handleCreateTestPass = async () => {
+    if (testPassBusy) return;
+    const studentId = user?.id || 'user-stu-akkaracha';
+    setTestPassBusy('create');
+    try {
+      const res = await fetch('/api/requests/test-pass', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_id: studentId }),
+      });
+      const data = await res.json();
+      const nowTime = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      const todayStr = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+      if (data.success && data.request) {
+        setLatestRequest(data.request);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-test-pass-${Date.now()}`,
+            sender: 'bot',
+            text: `⚡ สร้างคำร้องทดสอบสำเร็จ (${data.request.request_code})!\n• อนุมัติครบ 5 ขั้นตอนทันที\n• ช่วงเวลา: 00:00 - 23:59 น. (สแกนหน้าเปิดไม้กั้นที่ประตูได้ตลอด 24 ชม.)\n• เมื่อสแกนผ่านประตู หน้า GPS จะเด้งอัตโนมัติครับ`,
+            time: nowTime,
+            timestamp: Date.now(),
+            dateStr: todayStr,
+            requestCard: data.request,
+          },
+        ]);
+      } else {
+        alert(data.error || 'ไม่สามารถสร้างคำร้องทดสอบได้');
+      }
+    } catch {
+      alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อสร้างคำร้องทดสอบได้');
+    } finally {
+      setTestPassBusy(null);
+    }
+  };
+
+  const handleDeleteTestPass = async () => {
+    if (testPassBusy) return;
+    const studentId = user?.id || 'user-stu-akkaracha';
+    setTestPassBusy('delete');
+    try {
+      const res = await fetch(`/api/requests/test-pass?student_id=${encodeURIComponent(studentId)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      const nowTime = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      const todayStr = new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+      if (data.success) {
+        if (latestRequest?.id?.startsWith('req-test-')) {
+          setLatestRequest(null);
+        }
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bot-test-del-${Date.now()}`,
+            sender: 'bot',
+            text:
+              data.deletedCount > 0
+                ? `🗑️ ลบคำร้องทดสอบออกเรียบร้อยแล้ว (${data.deletedCount} รายการ) — คำร้องจริงของคุณไม่ได้รับผลกระทบครับ`
+                : 'ไม่มีคำร้องทดสอบค้างอยู่ในระบบครับ',
+            time: nowTime,
+            timestamp: Date.now(),
+            dateStr: todayStr,
+          },
+        ]);
+      } else {
+        alert(data.error || 'ไม่สามารถลบคำร้องทดสอบได้');
+      }
+    } catch {
+      alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อลบคำร้องทดสอบได้');
+    } finally {
+      setTestPassBusy(null);
+    }
+  };
 
   // Strict person-level ownership check for current approval step
   const isAssignedToCurrentStep = (req?: LeaveRequest | null): boolean => {
@@ -3226,9 +3305,38 @@ function ChatContent() {
         </div>
       )}
 
-      {/* Bottom Input Field Bar (Clean - Zero buttons above keyboard) */}
-      <div className="p-3 bg-white border-t border-slate-200/80 sticky bottom-16 z-30">
-        <div className="w-full max-w-4xl mx-auto">
+      {/* Bottom Input Field Bar + Compact Student Test-Pass Controls */}
+      <div className="px-3 pt-2 pb-3 bg-white border-t border-slate-200/80 sticky bottom-16 z-30">
+        <div className="w-full max-w-4xl mx-auto space-y-2">
+          {!isApprover && !isGuard && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCreateTestPass}
+                disabled={testPassBusy !== null}
+                className="flex-1 py-1.5 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-800 border border-amber-200/90 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                title="สร้างคำร้องทดสอบที่อนุมัติครบ 5 ขั้นทันที สแกนหน้าประตูได้ตลอด 24 ชม."
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span className="truncate">
+                  {testPassBusy === 'create'
+                    ? 'กำลังสร้างคำร้องทดสอบ...'
+                    : 'ขอออกแบบทดสอบ (อนุมัติทันที • สแกนได้ทุกเวลา)'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteTestPass}
+                disabled={testPassBusy !== null}
+                className="py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-[0.98] text-rose-700 border border-rose-200/90 text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition-all cursor-pointer disabled:opacity-50"
+                title="ลบเฉพาะคำร้องทดสอบทั้งหมด (ไม่กระทบคำร้องจริง)"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>{testPassBusy === 'delete' ? 'กำลังลบ...' : 'ลบคำร้องทดสอบ'}</span>
+              </button>
+            </div>
+          )}
+
           <form onSubmit={(e) => handleSend(e, false)} className="flex items-center gap-2">
           {!isApprover && (
             <button
