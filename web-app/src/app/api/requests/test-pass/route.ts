@@ -31,7 +31,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'ไม่พบข้อมูลนักศึกษา' }, { status: 404 });
     }
 
-    // Remove any existing test passes for this student first so they never stack/duplicate
+    // Check if there is already an active (unfinished) test pass for this student
+    const activeTest = queryOne<LeaveRequest>(
+      `SELECT * FROM leave_requests
+       WHERE student_id = ?
+         AND id LIKE 'req-test-%'
+         AND overall_status IN ('approved', 'completed_exit')
+         AND COALESCE(trip_stage, 'not_started') != 'completed'
+       ORDER BY created_at DESC LIMIT 1`,
+      studentId
+    );
+    if (activeTest) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `มีคำร้องทดสอบ (${activeTest.request_code}) กำลังใช้งานอยู่ กรุณาเดินทางให้จบหรือกด "ลบคำร้องทดสอบ" ก่อนสร้างใหม่ครับ`,
+          request: activeTest,
+        },
+        { status: 409 }
+      );
+    }
+
+    // Clean up any previously finished/cancelled test passes for this student before creating a fresh one
     const oldTests = query<{ id: string }>(
       `SELECT id FROM leave_requests WHERE student_id = ? AND id LIKE 'req-test-%'`,
       studentId
@@ -42,7 +63,7 @@ export async function POST(req: NextRequest) {
       execute(`DELETE FROM leave_requests WHERE id = ?`, old.id);
     }
 
-    const { todayBkk, nowSql } = getBangkokNow();
+    const { todayBkk } = getBangkokNow();
 
     const maxRow = queryOne<{ max_seq: number | null }>(
       `SELECT MAX(CAST(SUBSTR(request_code, INSTR(request_code, '-2569-') + 6) AS INTEGER)) as max_seq
@@ -74,12 +95,12 @@ export async function POST(req: NextRequest) {
         ?, '00:00', '23:59',
         5, 'approved', 1,
         1, 'not_started',
-        NULL, 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', ?,
-        ?, 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', ?,
-        ?, 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', ?,
-        'user-discipline-01', 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', ?,
-        'user-deputy-chaiyot', 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', ?,
-        ?, ?
+        NULL, 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', datetime('now', 'localtime'),
+        ?, 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', datetime('now', 'localtime'),
+        ?, 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', datetime('now', 'localtime'),
+        'user-discipline-01', 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', datetime('now', 'localtime'),
+        'user-deputy-chaiyot', 'approved', 'โหมดทดสอบระบบ (อนุมัติอัตโนมัติ)', datetime('now', 'localtime'),
+        datetime('now', 'localtime'), datetime('now', 'localtime')
       )`,
       newId,
       requestCode,
@@ -87,15 +108,8 @@ export async function POST(req: NextRequest) {
       '[ทดสอบ] คำร้องทดสอบระบบสแกนหน้าประตู & GPS (สแกนได้ทุกเวลา)',
       'โรงพยาบาลองครักษ์ (จุดทดสอบ)',
       todayBkk,
-      nowSql,
       step2AdvisorId,
-      nowSql,
-      step3DeptHeadId,
-      nowSql,
-      nowSql,
-      nowSql,
-      nowSql,
-      nowSql
+      step3DeptHeadId
     );
 
     const created = queryOne<LeaveRequest>(

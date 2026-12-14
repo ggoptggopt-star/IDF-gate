@@ -123,13 +123,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, authorized: false, reason: 'ไม่พบบัญชีนักศึกษาในระบบ' }, { status: 404 });
     }
 
-    // Find active leave request for this student
-    const request = queryOne<LeaveRequest>(`
-      SELECT * FROM leave_requests 
-      WHERE student_id = ?
-      ORDER BY created_at DESC 
-      LIMIT 1
-    `, targetStudentId);
+    // Prioritize active gate-ready requests (approved + synced_to_gate, or completed_exit waiting for return)
+    // so cancelled/expired/older requests never shadow an active pass!
+    const request =
+      queryOne<LeaveRequest>(
+        `SELECT * FROM leave_requests
+         WHERE student_id = ?
+           AND (
+             overall_status = 'completed_exit'
+             OR (overall_status = 'approved' AND synced_to_gate = 1)
+           )
+         ORDER BY
+           CASE WHEN overall_status = 'completed_exit' THEN 0 ELSE 1 END,
+           updated_at DESC,
+           created_at DESC
+         LIMIT 1`,
+        targetStudentId
+      ) ||
+      queryOne<LeaveRequest>(
+        `SELECT * FROM leave_requests
+         WHERE student_id = ?
+         ORDER BY updated_at DESC, created_at DESC
+         LIMIT 1`,
+        targetStudentId
+      );
 
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
     const newLogId = `log-${Date.now()}`;

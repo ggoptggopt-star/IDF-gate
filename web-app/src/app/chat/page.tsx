@@ -254,6 +254,12 @@ function ChatContent() {
   const isApprover = userStep > 0 || user?.role === 'admin';
   const isGuard = user?.role === 'guard';
   const [testPassBusy, setTestPassBusy] = useState<'create' | 'delete' | null>(null);
+  const hasActiveTestPass = Boolean(
+    latestRequest &&
+      latestRequest.id?.startsWith('req-test-') &&
+      ['approved', 'completed_exit'].includes(latestRequest.overall_status) &&
+      latestRequest.trip_stage !== 'completed'
+  );
 
   const handleCreateTestPass = async () => {
     if (testPassBusy) return;
@@ -3313,14 +3319,20 @@ function ChatContent() {
               <button
                 type="button"
                 onClick={handleCreateTestPass}
-                disabled={testPassBusy !== null}
-                className="flex-1 py-1.5 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-800 border border-amber-200/90 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-                title="สร้างคำร้องทดสอบที่อนุมัติครบ 5 ขั้นทันที สแกนหน้าประตูได้ตลอด 24 ชม."
+                disabled={testPassBusy !== null || hasActiveTestPass}
+                className="flex-1 py-1.5 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-800 border border-amber-200/90 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+                title={
+                  hasActiveTestPass
+                    ? 'มีคำร้องทดสอบกำลังใช้งานอยู่ กรุณาเดินทางให้จบหรือกดลบคำร้องทดสอบก่อน'
+                    : 'สร้างคำร้องทดสอบที่อนุมัติครบ 5 ขั้นทันที สแกนหน้าประตูได้ตลอด 24 ชม.'
+                }
               >
                 <Zap className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span className="truncate">
                   {testPassBusy === 'create'
                     ? 'กำลังสร้างคำร้องทดสอบ...'
+                    : hasActiveTestPass
+                    ? `คำร้องทดสอบพร้อมใช้ (${latestRequest?.request_code}) • จบการเดินทางจึงกดใหม่ได้`
                     : 'ขอออกแบบทดสอบ (อนุมัติทันที • สแกนได้ทุกเวลา)'}
                 </span>
               </button>
