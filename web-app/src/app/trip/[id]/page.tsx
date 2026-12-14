@@ -73,6 +73,8 @@ function TripContent() {
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [lastPingAt, setLastPingAt] = useState<string | null>(null);
   const [autoCenter, setAutoCenter] = useState(false);
+  const [lockNotice, setLockNotice] = useState<string | null>(null);
+  const hasAutoExitedRef = useRef(false);
 
   // Native Mobile Camera State
   const [cameraAction, setCameraAction] = useState<'dest' | 'return'>('dest');
@@ -156,7 +158,52 @@ function TripContent() {
   const isCompleted =
     stage === 'completed' ||
     request?.overall_status === 'returned' ||
-    (isOneWay && request?.overall_status === 'completed_exit' && request?.dest_arrived_at);
+    (isOneWay && request?.overall_status === 'completed_exit' && Boolean(request?.dest_arrived_at));
+
+  const isLockedStudentTrip = Boolean(
+    isStudent && request && request.overall_status === 'completed_exit' && !isCompleted
+  );
+
+  // HARD LOCK: Prevent mobile hardware/gesture Back button & browser Back while student trip is active
+  useEffect(() => {
+    if (!isLockedStudentTrip || typeof window === 'undefined') return;
+
+    const currentUrl = window.location.href;
+    // Push guard history entries so pressing Back triggers popstate instead of leaving the page
+    window.history.pushState({ tripLocked: true }, '', currentUrl);
+
+    let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+    const handlePopState = () => {
+      window.history.pushState({ tripLocked: true }, '', currentUrl);
+      setLockNotice('ล็อกโหมดนำทาง GPS: กรุณาถ่ายรูปเช็คอินและดำเนินการให้ครบขั้นตอนก่อน');
+      if (noticeTimer) clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => setLockNotice(null), 3500);
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      if (noticeTimer) clearTimeout(noticeTimer);
+    };
+  }, [isLockedStudentTrip]);
+
+  // AUTO-EXIT: When student completes the trip (photo check-in or gate return scan), exit automatically without needing a button
+  useEffect(() => {
+    if (!isStudent || !isCompleted || !request || hasAutoExitedRef.current) return;
+    hasAutoExitedRef.current = true;
+    const timer = setTimeout(() => {
+      router.replace('/');
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [isStudent, isCompleted, request, router]);
 
   // Initialize Leaflet Map
   useEffect(() => {
@@ -528,13 +575,22 @@ function TripContent() {
       {/* Top Floating Header */}
       <header className="px-4 py-3 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-3">
-          <Link
-            href="/"
-            className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors"
-            title="กลับหน้าหลัก"
-          >
-            <ChevronLeft className="w-5 h-5 text-slate-300" />
-          </Link>
+          {isLockedStudentTrip ? (
+            <div
+              className="w-8 h-8 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0"
+              title="ล็อกโหมดนำทาง GPS จนกว่าจะเสร็จสิ้น"
+            >
+              <Lock className="w-4 h-4" />
+            </div>
+          ) : (
+            <Link
+              href="/"
+              className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-colors"
+              title="กลับหน้าหลัก"
+            >
+              <ChevronLeft className="w-5 h-5 text-slate-300" />
+            </Link>
+          )}
 
           <div>
             <div className="flex items-center gap-2">
@@ -872,20 +928,32 @@ function TripContent() {
             </div>
             <h3 className="font-bold text-sm text-white">ปิดงานจบคำร้องสมบูรณ์เรียบร้อย!</h3>
             <p className="text-xs text-emerald-200/90 leading-relaxed">
-              {isOneWay
+              {isStudent
+                ? 'บันทึกข้อมูลและพิกัดเรียบร้อยแล้ว ระบบกำลังพากลับสู่หน้าหลักอัตโนมัติ...'
+                : isOneWay
                 ? 'นักศึกษาเดินทางถึงบ้านพักอาศัยอย่างปลอดภัย ระบบได้บันทึกเวลาและแจ้งให้อาจารย์ผู้ควบคุมทราบแล้วครับ'
                 : 'นักศึกษาได้เดินทางกลับถึงวิทยาลัยการอาชีพองครักษ์เรียบร้อยครบถ้วนตามระเบียบครับ'}
             </p>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 mt-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-bold rounded-xl text-xs transition-colors cursor-pointer"
-            >
-              <span>กลับสู่หน้าหลัก</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+            {!isStudent && (
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 mt-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-bold rounded-xl text-xs transition-colors cursor-pointer"
+              >
+                <span>กลับสู่หน้าหลัก</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            )}
           </div>
         )}
       </div>
+
+      {/* Back-Button Lock Toast Notification */}
+      {lockNotice && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm bg-amber-500 text-slate-950 font-bold text-xs px-4 py-3 rounded-2xl shadow-2xl border border-amber-300 flex items-center gap-2 animate-fadeIn">
+          <Lock className="w-4 h-4 shrink-0" />
+          <span>{lockNotice}</span>
+        </div>
+      )}
 
       {/* Bottom Sticky Action Bar */}
       {!isCompleted && (

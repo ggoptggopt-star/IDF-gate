@@ -4,6 +4,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import BottomNav from '@/components/BottomNav';
 import PdpaGpsModal from '@/components/PdpaGpsModal';
 import NotificationManager from '@/components/NotificationManager';
+import ActiveTripGuard from '@/components/ActiveTripGuard';
 
 export const metadata: Metadata = {
   title: 'Smart Gate Pass AI — วิทยาลัยการอาชีพองครักษ์ (OICEC)',
@@ -29,6 +30,9 @@ export default function RootLayout({
 
           {/* 1-Step PDPA Consent & GPS Activation Modal */}
           <PdpaGpsModal />
+
+          {/* Global Auto-Sync & Locked GPS Redirect Guard for Students */}
+          <ActiveTripGuard />
 
           {/* Responsive Adaptive Container (Mobile to Desktop) */}
           <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen bg-[#F4F7FB] shadow-2xl relative flex flex-col pb-20 md:pb-24 transition-all">
