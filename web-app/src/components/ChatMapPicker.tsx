@@ -187,23 +187,54 @@ function ChatMapPickerComponent({
     }
   };
 
-  // Leave date state (today to +14 days, weekdays Mon-Fri only)
-  const todayStr = toLocalDateStr(new Date());
+  // Leave date state (today to +14 days, weekdays Mon-Fri only; cutoff at 16:30 น. for today)
+  const nowObj = new Date();
+  const nowMinutes = nowObj.getHours() * 60 + nowObj.getMinutes();
+  const isTodayPastDismissal = nowMinutes >= 16 * 60 + 30;
+  const todayStr = toLocalDateStr(nowObj);
   const maxDateStr = addDaysToStr(todayStr, 14);
   const tomorrowStr = addDaysToStr(todayStr, 1);
   const dayAfterStr = addDaysToStr(todayStr, 2);
-  const [leaveDate, setLeaveDate] = useState<string>(() => getFirstValidWeekday(todayStr));
+  const minSelectableDate = isTodayPastDismissal
+    ? getFirstValidWeekday(tomorrowStr)
+    : getFirstValidWeekday(todayStr);
+  const [leaveDate, setLeaveDate] = useState<string>(() => minSelectableDate);
   const [showCalendar, setShowCalendar] = useState(false);
   const [calMonth, setCalMonth] = useState(() => {
-    const d = new Date(`${getFirstValidWeekday(todayStr)}T12:00:00`);
+    const d = new Date(`${minSelectableDate}T12:00:00`);
     return { year: d.getFullYear(), month: d.getMonth() };
   });
 
   const handleDateSelect = (val: string) => {
-    if (!val || val < todayStr || val > maxDateStr || isWeekendDate(val)) return;
+    if (!val || val < minSelectableDate || val > maxDateStr || isWeekendDate(val)) return;
     setLeaveDate(val);
     setShowCalendar(false);
   };
+
+  // Validate past times when leaveDate is today
+  const pastTimeError: string | null = (() => {
+    if (leaveDate < todayStr) {
+      return 'ไม่สามารถเลือกวันที่ย้อนหลังได้ กรุณาเลือกวันเรียนถัดไปครับ';
+    }
+    if (leaveDate === todayStr) {
+      if (isTodayPastDismissal) {
+        return 'เลยเวลาเลิกเรียนของวันนี้แล้ว (หลัง 16:30 น.) ไม่สามารถยื่นคำร้องสำหรับวันนี้ได้ กรุณาเลือกวันเรียนถัดไปครับ';
+      }
+      const [sh, sm] = startTime.split(':').map(Number);
+      const startMin = sh * 60 + sm;
+      if (isReturn === 1 && endTime !== 'ไม่กลับ') {
+        const [eh, em] = endTime.split(':').map(Number);
+        const endMin = eh * 60 + em;
+        if (nowMinutes >= endMin) {
+          return `ช่วงเวลาที่เลือก (${startTime} - ${endTime} น.) ผ่านไปแล้ว กรุณาเลือกช่วงเวลาหลังจากนี้หรือวันเรียนถัดไปครับ`;
+        }
+      }
+      if (nowMinutes > startMin + 15) {
+        return `เวลาขอออก (${startTime} น.) ผ่านไปแล้ว กรุณาเลือกเวลาปัจจุบันหรือเวลาหลังจากนี้ครับ`;
+      }
+    }
+    return null;
+  })();
 
   // Build calendar cells for current calMonth
   const calendarCells = (() => {
@@ -216,7 +247,7 @@ function ChatMapPickerComponent({
     for (let day = 1; day <= daysInMonth; day++) {
       const dateStr = `${calMonth.year}-${String(calMonth.month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       const weekend = isWeekendDate(dateStr);
-      const outOfRange = dateStr < todayStr || dateStr > maxDateStr;
+      const outOfRange = dateStr < minSelectableDate || dateStr > maxDateStr;
       cells.push({
         day,
         dateStr,
@@ -744,6 +775,8 @@ function ChatMapPickerComponent({
             { label: 'มะรืนนี้', dateVal: dayAfterStr },
           ].map((item) => {
             const weekend = isWeekendDate(item.dateVal);
+            const pastDismissalToday = item.dateVal === todayStr && isTodayPastDismissal;
+            const isDisabled = weekend || pastDismissalToday;
             const isOccupied = occupiedSet.has(item.dateVal);
             const active = leaveDate === item.dateVal;
             const dObj = new Date(`${item.dateVal}T12:00:00`);
@@ -752,10 +785,10 @@ function ChatMapPickerComponent({
               <button
                 key={item.label}
                 type="button"
-                disabled={weekend}
+                disabled={isDisabled}
                 onClick={() => handleDateSelect(item.dateVal)}
                 className={`py-1.5 px-2 rounded-xl text-[11px] font-bold transition-all border flex flex-col items-center justify-center ${
-                  weekend
+                  isDisabled
                     ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-70'
                     : isOccupied
                     ? active
@@ -768,7 +801,13 @@ function ChatMapPickerComponent({
               >
                 <span>{item.label}</span>
                 <span className={`text-[9px] font-medium ${active ? 'text-blue-100' : isOccupied ? 'text-rose-600' : 'text-slate-400'}`}>
-                  {weekend ? 'วันหยุด (ส.-อา.)' : isOccupied ? `${shortDay} • มีคำร้องแล้ว` : shortDay}
+                  {weekend
+                    ? 'วันหยุด (ส.-อา.)'
+                    : pastDismissalToday
+                    ? 'เลย 16:30 น.'
+                    : isOccupied
+                    ? `${shortDay} • มีคำร้องแล้ว`
+                    : shortDay}
                 </span>
               </button>
             );
@@ -1120,6 +1159,13 @@ function ChatMapPickerComponent({
         </div>
       </div>
 
+      {/* Past Time / Cutoff Warning Banner */}
+      {pastTimeError && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-[11px] text-rose-800 font-semibold">
+          ⛔ {pastTimeError}
+        </div>
+      )}
+
       {/* Occupied Date Warning Banner */}
       {occupiedSet.has(leaveDate) && (
         <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 text-[11px] text-rose-800 font-semibold">
@@ -1130,9 +1176,9 @@ function ChatMapPickerComponent({
       {/* 6. Confirm Button */}
       <button
         type="button"
-        disabled={isWeekendDate(leaveDate) || occupiedSet.has(leaveDate)}
+        disabled={isWeekendDate(leaveDate) || occupiedSet.has(leaveDate) || Boolean(pastTimeError)}
         onClick={() => {
-          if (isWeekendDate(leaveDate) || occupiedSet.has(leaveDate)) return;
+          if (isWeekendDate(leaveDate) || occupiedSet.has(leaveDate) || pastTimeError) return;
           onSelect({
             name: locationName,
             lat: selectedLat,

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
-import { expireOutdatedRequests, getBangkokNow } from '@/lib/requestExpiry';
+import { expireOutdatedRequests, getBangkokNow, validateLeaveDateTime } from '@/lib/requestExpiry';
 import { resolveApprovalRouting } from '@/lib/scheduleHelper';
 
 export async function GET(req: NextRequest) {
@@ -91,9 +91,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'ไม่พบข้อมูลนักศึกษา' }, { status: 404 });
     }
 
-    // Expire outdated requests and enforce max 1 active request per leave_date (today or future)
+    // Expire outdated requests, enforce cutoff (16:30 น.) & block past dates/times, then enforce max 1 active request per leave_date
     expireOutdatedRequests();
     const targetDateStr = leave_date || getBangkokNow().todayBkk;
+    const timeCheck = validateLeaveDateTime(
+      targetDateStr,
+      allowed_start_time || '12:30',
+      allowed_end_time || '15:30'
+    );
+    if (!timeCheck.valid) {
+      return NextResponse.json(
+        { success: false, error: timeCheck.error },
+        { status: 400 }
+      );
+    }
     const existingSameDay = queryOne<LeaveRequest>(
       `SELECT id, request_code, overall_status, current_step
        FROM leave_requests

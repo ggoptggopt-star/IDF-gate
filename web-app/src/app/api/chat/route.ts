@@ -3,7 +3,7 @@ import { queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { GoogleGenAI } from '@google/genai';
 import { sendPushToUsers } from '@/lib/webPushServer';
-import { expireOutdatedRequests } from '@/lib/requestExpiry';
+import { expireOutdatedRequests, validateLeaveDateTime } from '@/lib/requestExpiry';
 import {
   getStudentGroupInfo,
   getCoursesForClassGroup,
@@ -1014,23 +1014,38 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       finalSlots.leave_date = todayDefault;
     }
 
-    // 3. If is_complete is true, expire outdated requests & enforce max 1 active request per leave_date
+    // 3. If is_complete is true, validate cutoff (16:30 น.) & past times, expire outdated requests, and enforce max 1 active request per leave_date
     if (aiResult.is_complete && finalSlots.destination_name && finalSlots.allowed_start_time && finalSlots.allowed_end_time) {
       expireOutdatedRequests();
       const targetLeaveDate = finalSlots.leave_date || todayDefault;
-      // Enforce 1 active request per day (both today and future dates):
-      // Student must finish (returned/expired/rejected) or cancel the existing request for that date first.
-      const existingSameDay = queryOne<LeaveRequest>(
-        `SELECT * FROM leave_requests
-         WHERE student_id = ?
-           AND leave_date = ?
-           AND overall_status IN ('pending', 'approved', 'completed_exit')
-         ORDER BY created_at DESC LIMIT 1`,
-        student_id,
-        targetLeaveDate
+      const dateTimeCheck = validateLeaveDateTime(
+        targetLeaveDate,
+        finalSlots.allowed_start_time,
+        finalSlots.allowed_end_time
       );
 
-      if (existingSameDay) {
+      // Enforce 1 active request per day (both today and future dates):
+      // Student must finish (returned/expired/rejected) or cancel the existing request for that date first.
+      const existingSameDay = dateTimeCheck.valid
+        ? queryOne<LeaveRequest>(
+            `SELECT * FROM leave_requests
+             WHERE student_id = ?
+               AND leave_date = ?
+               AND overall_status IN ('pending', 'approved', 'completed_exit')
+             ORDER BY created_at DESC LIMIT 1`,
+            student_id,
+            targetLeaveDate
+          )
+        : null;
+
+      if (!dateTimeCheck.valid) {
+        aiResult.is_complete = false;
+        finalSlots.leave_date = null;
+        finalSlots.leave_date_text = null;
+        finalSlots.allowed_start_time = null;
+        finalSlots.allowed_end_time = null;
+        aiResult.replyMessage = `⛔ ไม่สามารถยื่นคำร้องได้ครับ\n\n${dateTimeCheck.error}\n\nกรุณากดปุ่มเลือกพิกัดและวัน-เวลาใหม่อีกครั้งเพื่อเลือกวันเรียนถัดไปครับ`;
+      } else if (existingSameDay) {
         const statusLabel =
           existingSameDay.overall_status === 'pending'
             ? `รอพิจารณา (ขั้นที่ ${existingSameDay.current_step}/5)`

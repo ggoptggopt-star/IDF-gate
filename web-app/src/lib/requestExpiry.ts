@@ -2,6 +2,52 @@ import { query, execute } from '@/lib/db';
 import { sendPushToUsers } from '@/lib/webPushServer';
 
 export const RETURN_GRACE_MINUTES = 30;
+export const SCHOOL_DISMISSAL_MINUTES = 16 * 60 + 30; // 16:30 น. (cutoff for same-day requests)
+
+export function validateLeaveDateTime(
+  leaveDate?: string | null,
+  startTime?: string | null,
+  endTime?: string | null
+): { valid: boolean; error?: string } {
+  const { todayBkk, nowMinutes } = getBangkokNow();
+  const targetDate = (leaveDate || todayBkk).trim();
+
+  if (targetDate < todayBkk) {
+    return {
+      valid: false,
+      error: `ไม่สามารถยื่นคำร้องย้อนหลังได้ (${targetDate}) กรุณาเลือกวันเรียนถัดไปครับ`,
+    };
+  }
+
+  if (targetDate === todayBkk) {
+    if (nowMinutes >= SCHOOL_DISMISSAL_MINUTES) {
+      return {
+        valid: false,
+        error:
+          'เลยเวลาเลิกเรียนของวันนี้แล้ว (หลัง 16:30 น.) ไม่สามารถยื่นคำร้องขอออกสำหรับวันนี้ได้ กรุณาเลือกขออนุญาตสำหรับวันเรียนถัดไปครับ',
+      };
+    }
+
+    const startMin = parseTimeToMinutes(startTime);
+    const endMin = parseTimeToMinutes(endTime);
+
+    if (endMin !== null && nowMinutes >= endMin) {
+      return {
+        valid: false,
+        error: `ช่วงเวลาที่เลือก (${startTime || '-'} - ${endTime} น.) ผ่านไปแล้ว ไม่สามารถยื่นคำร้องย้อนหลังได้ กรุณาเลือกช่วงเวลาหลังจากนี้หรือวันเรียนถัดไปครับ`,
+      };
+    }
+
+    if (startMin !== null && nowMinutes > startMin + 15) {
+      return {
+        valid: false,
+        error: `เวลาขอออก (${startTime} น.) ผ่านไปแล้ว กรุณาเลือกเวลาปัจจุบันหรือเวลาหลังจากนี้ครับ`,
+      };
+    }
+  }
+
+  return { valid: true };
+}
 
 export function getBangkokNow(): {
   todayBkk: string;
