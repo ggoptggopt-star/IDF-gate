@@ -35,18 +35,22 @@ export async function POST(req: NextRequest) {
         return blob.url;
       }
 
-      // On Vercel without Blob token yet, filesystem is read-only (EROFS):
+      // On Vercel/serverless without Blob token yet, filesystem is read-only (EROFS):
       // store the compact JPEG data URI directly in Turso so face enrollment never crashes!
-      if (process.env.VERCEL === '1') {
+      if (process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.cwd().startsWith('/var/task')) {
         return dataUri.length <= 250_000 ? dataUri : fallbackLocal;
       }
 
-      const uploadsDir = path.join(process.cwd(), 'public', 'uploads', 'faces', user_id);
-      if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
+      try {
+        const uploadsDir = path.join(process.cwd(), 'public', 'uploads', 'faces', user_id);
+        if (!fs.existsSync(uploadsDir)) {
+          fs.mkdirSync(uploadsDir, { recursive: true });
+        }
+        fs.writeFileSync(path.join(uploadsDir, `${angle}.jpg`), buf);
+        return fallbackLocal;
+      } catch {
+        return dataUri.length <= 250_000 ? dataUri : fallbackLocal;
       }
-      fs.writeFileSync(path.join(uploadsDir, `${angle}.jpg`), buf);
-      return fallbackLocal;
     };
 
     const [straightPath, leftPath, rightPath, smilePath] = await Promise.all([
