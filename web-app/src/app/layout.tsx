@@ -1,10 +1,19 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import BottomNav from '@/components/BottomNav';
 import PdpaGpsModal from '@/components/PdpaGpsModal';
 import NotificationManager from '@/components/NotificationManager';
 import ActiveTripGuard from '@/components/ActiveTripGuard';
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  minimumScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+  viewportFit: 'cover',
+};
 
 export const metadata: Metadata = {
   title: 'Smart Gate Pass AI — วิทยาลัยการอาชีพองครักษ์ (OICEC)',
@@ -23,7 +32,7 @@ export default function RootLayout({
         <meta name="theme-color" content="#0066CC" />
         <link rel="icon" href="/icon.png" />
       </head>
-      <body className="antialiased bg-slate-900 min-h-screen text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900">
+      <body className="antialiased bg-slate-900 min-h-screen text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900 overflow-x-hidden">
         <AuthProvider>
           {/* Web Push Notification Handler & Sound Alert Manager */}
           <NotificationManager />
@@ -35,7 +44,7 @@ export default function RootLayout({
           <ActiveTripGuard />
 
           {/* Responsive Adaptive Container (Mobile to Desktop) */}
-          <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen bg-[#F4F7FB] shadow-2xl relative flex flex-col pb-20 md:pb-24 transition-all">
+          <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto min-h-screen bg-[#F4F7FB] shadow-2xl relative flex flex-col pb-20 md:pb-24 transition-all overflow-x-hidden">
             {children}
             <BottomNav />
           </div>

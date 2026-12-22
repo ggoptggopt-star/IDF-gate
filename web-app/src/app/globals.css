@@ -5,10 +5,24 @@
   --foreground: #1E293B;
 }
 
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+  touch-action: pan-x pan-y;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   background: #0f172a;
   color: #1E293B;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+}
+
+/* Keep interactive zoom & pan inside Leaflet map containers */
+.leaflet-container {
+  touch-action: none;
 }
 
 .no-scrollbar::-webkit-scrollbar {

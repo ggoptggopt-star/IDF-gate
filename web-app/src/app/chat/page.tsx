@@ -3315,12 +3315,12 @@ function ChatContent() {
       <div className="px-3 pt-2 pb-3 bg-white border-t border-slate-200/80 sticky bottom-16 z-30">
         <div className="w-full max-w-4xl mx-auto space-y-2">
           {!isApprover && !isGuard && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 w-full min-w-0">
               <button
                 type="button"
                 onClick={handleCreateTestPass}
                 disabled={testPassBusy !== null || hasActiveTestPass}
-                className="flex-1 py-1.5 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-800 border border-amber-200/90 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+                className="flex-1 min-w-0 py-1.5 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-[0.98] text-amber-800 border border-amber-200/90 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
                 title={
                   hasActiveTestPass
                     ? 'มีคำร้องทดสอบกำลังใช้งานอยู่ กรุณาเดินทางให้จบหรือกดลบคำร้องทดสอบก่อน'
@@ -3330,10 +3330,10 @@ function ChatContent() {
                 <Zap className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span className="truncate">
                   {testPassBusy === 'create'
-                    ? 'กำลังสร้างคำร้องทดสอบ...'
+                    ? 'กำลังสร้าง...'
                     : hasActiveTestPass
-                    ? `คำร้องทดสอบพร้อมใช้ (${latestRequest?.request_code}) • จบการเดินทางจึงกดใหม่ได้`
-                    : 'ขอออกแบบทดสอบ (อนุมัติทันที • สแกนได้ทุกเวลา)'}
+                    ? `ทดสอบพร้อมใช้ (${latestRequest?.request_code})`
+                    : 'ทดสอบขอออก (24 ชม.)'}
                 </span>
               </button>
               <button
@@ -3344,7 +3344,7 @@ function ChatContent() {
                 title="ลบเฉพาะคำร้องทดสอบทั้งหมด (ไม่กระทบคำร้องจริง)"
               >
                 <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                <span>{testPassBusy === 'delete' ? 'กำลังลบ...' : 'ลบคำร้องทดสอบ'}</span>
+                <span>{testPassBusy === 'delete' ? 'ลบ...' : 'ลบ'}</span>
               </button>
             </div>
           )}
