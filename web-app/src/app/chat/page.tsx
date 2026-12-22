@@ -598,7 +598,93 @@ function ChatContent() {
     } catch {}
   }, []);
 
-  // Save chat messages and slots to localStorage when updated
+  // Cross-device Cloud Chat Sync refs (syncs messages across PC & Mobile per account)
+  const cloudHydratedForUserRef = useRef<string | null>(null);
+  const lastCloudUpdatedAtRef = useRef<string | null>(null);
+  const applyingFromCloudRef = useRef<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
+  const cloudPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    isSubmittingRef.current = isSubmitting;
+  }, [isSubmitting]);
+
+  // Pull & poll chat history from Cloud DB (Turso / SQLite) every 3s + on focus/tab return
+  useEffect(() => {
+    if (typeof window === 'undefined' || !currentUserId) return;
+    let cancelled = false;
+    cloudHydratedForUserRef.current = null;
+    lastCloudUpdatedAtRef.current = null;
+
+    const pullFromCloud = async (isInitial: boolean) => {
+      if (cancelled) return;
+      if (!isInitial && isSubmittingRef.current) return;
+      try {
+        const res = await fetch(
+          `/api/chat/history?user_id=${encodeURIComponent(currentUserId)}`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled || !data.success || !Array.isArray(data.messages)) return;
+
+        if (isInitial) {
+          cloudHydratedForUserRef.current = currentUserId;
+          if (data.messages.length > 0 && data.updatedAt) {
+            lastCloudUpdatedAtRef.current = data.updatedAt;
+            applyingFromCloudRef.current = true;
+            messagesUserIdRef.current = currentUserId;
+            const cleaned = cleanLegacyMsgs(data.messages);
+            setMessages(cleaned);
+            try {
+              localStorage.setItem(`sgp_chat_history_${currentUserId}`, JSON.stringify(cleaned));
+            } catch {}
+          }
+          return;
+        }
+
+        // Subsequent poll: update if another device pushed newer messages
+        if (
+          data.updatedAt &&
+          data.updatedAt !== lastCloudUpdatedAtRef.current &&
+          data.messages.length > 0
+        ) {
+          lastCloudUpdatedAtRef.current = data.updatedAt;
+          applyingFromCloudRef.current = true;
+          messagesUserIdRef.current = currentUserId;
+          const cleaned = cleanLegacyMsgs(data.messages);
+          setMessages(cleaned);
+          try {
+            localStorage.setItem(`sgp_chat_history_${currentUserId}`, JSON.stringify(cleaned));
+          } catch {}
+        }
+      } catch {
+        // Ignore transient network errors; next poll will retry
+      }
+    };
+
+    // Slight delay on initial pull so it wins cleanly after initial localStorage hydration
+    const initTimer = setTimeout(() => pullFromCloud(true), 250);
+    const pollInterval = setInterval(() => pullFromCloud(false), 3000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') pullFromCloud(false);
+    };
+    const onFocus = () => pullFromCloud(false);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(initTimer);
+      clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [currentUserId]);
+
+  // Save chat messages and slots to localStorage + push to Cloud DB when updated locally
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (messagesUserIdRef.current === currentUserId && messages.length > 0) {
@@ -608,8 +694,36 @@ function ChatContent() {
       } catch (e) {
         console.warn('Failed to save chat to localStorage:', e);
       }
+
+      // Skip echoing back to cloud if this state update just came from cloud sync
+      if (applyingFromCloudRef.current) {
+        applyingFromCloudRef.current = false;
+        return;
+      }
+
+      // Push local changes to Cloud DB (debounced 350ms) once initial cloud pull is complete
+      if (cloudHydratedForUserRef.current === currentUserId && !isSubmitting) {
+        if (cloudPushTimerRef.current) clearTimeout(cloudPushTimerRef.current);
+        const targetUid = currentUserId;
+        const payloadMsgs = messages.slice(-80);
+        cloudPushTimerRef.current = setTimeout(async () => {
+          try {
+            const res = await fetch('/api/chat/history', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ user_id: targetUid, messages: payloadMsgs }),
+            });
+            const data = await res.json();
+            if (data.success && data.updatedAt) {
+              lastCloudUpdatedAtRef.current = data.updatedAt;
+            }
+          } catch {
+            // Ignore transient network errors
+          }
+        }, 350);
+      }
     }
-  }, [messages, currentSlots, currentUserId]);
+  }, [messages, currentSlots, currentUserId, isSubmitting]);
 
   // Create clean daily greeting message based on role
   const createDailyGreeting = (

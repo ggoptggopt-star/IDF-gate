@@ -62,6 +62,11 @@ async function ensureTursoInitialized(): Promise<Client> {
             updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
           );`,
           `CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);`,
+          `CREATE TABLE IF NOT EXISTS chat_histories (
+            user_id TEXT PRIMARY KEY,
+            messages_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );`,
         ];
         for (const sql of safeMigrations) {
           try {
@@ -155,6 +160,13 @@ export function getDb(): DatabaseSync {
       );
     `);
     localDbInstance.exec(`CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);`);
+    localDbInstance.exec(`
+      CREATE TABLE IF NOT EXISTS chat_histories (
+        user_id TEXT PRIMARY KEY,
+        messages_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
   } catch {}
 
   // Safe migration: allow 'cancelled' in leave_requests.overall_status CHECK constraint
