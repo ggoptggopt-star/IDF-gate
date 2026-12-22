@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
 
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
-    // Save base64 snapshot images (Vercel Blob on cloud, local disk otherwise)
+    // Save base64 snapshot images (Vercel Blob on cloud -> data URI fallback on Vercel -> local disk on PC)
     const saveSnapshot = async (angle: string, dataUri?: string): Promise<string> => {
       const fallbackLocal = `/uploads/faces/${user_id}/${angle}.jpg`;
       if (!dataUri || !dataUri.startsWith('data:image')) return fallbackLocal;
@@ -33,6 +33,12 @@ export async function POST(req: NextRequest) {
           contentType: 'image/jpeg',
         });
         return blob.url;
+      }
+
+      // On Vercel without Blob token yet, filesystem is read-only (EROFS):
+      // store the compact JPEG data URI directly in Turso so face enrollment never crashes!
+      if (process.env.VERCEL === '1') {
+        return dataUri.length <= 250_000 ? dataUri : fallbackLocal;
       }
 
       const uploadsDir = path.join(process.cwd(), 'public', 'uploads', 'faces', user_id);

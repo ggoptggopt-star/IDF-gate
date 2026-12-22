@@ -58,6 +58,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, url: blob.url, fileUrl: blob.url });
     }
 
+    // On Vercel without Blob token yet, filesystem is read-only (EROFS):
+    // return an inline data URI (client auto-compresses images to ~100KB WebP) so uploads still persist in Turso!
+    if (process.env.VERCEL === '1') {
+      const contentType = file.type || (ext === '.pdf' ? 'application/pdf' : 'image/webp');
+      const dataUrl = `data:${contentType};base64,${buffer.toString('base64')}`;
+      return NextResponse.json({ success: true, url: dataUrl, fileUrl: dataUrl });
+    }
+
     // Local mode: save to public/uploads/attachments
     const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'attachments');
     if (!fs.existsSync(uploadDir)) {
