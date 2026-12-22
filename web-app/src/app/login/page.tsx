@@ -3,8 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { ScanFace, Lock, User, ShieldCheck, MessageCircle, ArrowRight, Camera, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
-import BankingFaceKycModal from '@/components/BankingFaceKycModal';
+import { ScanFace, Lock, User, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
 import {
   loadFaceModels,
   detectSingleFaceFromVideo,
@@ -19,7 +18,6 @@ export default function LoginPage() {
   const router = useRouter();
   const { user, isLoading, login, loginWithFace, users } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'login' | 'enroll'>('login');
   const [username, setUsername] = useState('6731901001'); // Default demo: นายอัครชา
   const [password, setPassword] = useState('123456');
   const [rememberMe, setRememberMe] = useState(true);
@@ -47,14 +45,6 @@ export default function LoginPage() {
   const faceLoginVideoRef = useRef<HTMLVideoElement | null>(null);
   const faceLoginStreamRef = useRef<MediaStream | null>(null);
   const faceLoginActiveRef = useRef<boolean>(false);
-
-  // Enroll camera state
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
-  const [enrollStudentCode, setEnrollStudentCode] = useState('6731901001');
-  const [enrollStep, setEnrollStep] = useState(1);
-  const [enrollSuccess, setEnrollSuccess] = useState(false);
-  const [showBankingKycModal, setShowBankingKycModal] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -251,36 +241,6 @@ export default function LoginPage() {
     }
   };
 
-  const startCamera = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
-      setCameraStream(stream);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch (err) {
-      console.warn('Camera access not available or permission denied:', err);
-    }
-  };
-
-  const stopCamera = () => {
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((track) => track.stop());
-      setCameraStream(null);
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === 'enroll') {
-      startCamera();
-    } else {
-      stopCamera();
-    }
-    return () => {
-      stopCamera();
-    };
-  }, [activeTab]);
-
   return (
     <div className="min-h-screen bg-[#F4F7FB] flex flex-col justify-between p-4 max-w-md mx-auto">
       {/* Header Profile Emblem */}
@@ -304,34 +264,7 @@ export default function LoginPage() {
 
       {/* Main Card */}
       <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-100 my-4">
-        {/* Switcher Tabs */}
-        <div className="bg-slate-100 p-1 rounded-2xl grid grid-cols-2 mb-6">
-          <button
-            type="button"
-            onClick={() => setActiveTab('login')}
-            className={`py-2 text-xs font-semibold rounded-xl transition-all ${
-              activeTab === 'login'
-                ? 'bg-white text-[#0066CC] shadow-sm font-bold'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            เข้าสู่ระบบ
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('enroll')}
-            className={`py-2 text-xs font-semibold rounded-xl transition-all ${
-              activeTab === 'enroll'
-                ? 'bg-white text-[#0066CC] shadow-sm font-bold'
-                : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            ลงทะเบียนใบหน้า
-          </button>
-        </div>
-
-        {activeTab === 'login' ? (
-          <form onSubmit={handleLogin} className="space-y-4">
+        <form onSubmit={handleLogin} className="space-y-4">
             {error && (
               <div className="p-3 bg-rose-50 border border-rose-200 text-rose-600 rounded-xl text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -483,58 +416,6 @@ export default function LoginPage() {
               </div>
             </div>
           </form>
-        ) : (
-          /* Enrollment Tab */
-          <div className="space-y-4">
-            <div className="text-center">
-              <p className="text-xs text-slate-600">ลงทะเบียนข้อมูลใบหน้าสำหรับ AI Face Recognition</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">เปิดกล้องหน้าตรง เก็บภาพ 3 มุมเพื่อความแม่นยำ</p>
-            </div>
-
-            <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 flex items-center justify-center border border-slate-200">
-              {cameraStream ? (
-                <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
-              ) : (
-                <div className="flex flex-col items-center justify-center text-slate-400 p-4 text-center">
-                  <Camera className="w-8 h-8 mb-2 opacity-50" />
-                  <span className="text-[11px]">ไม่พบกล้องเว็บแคม หรือยังไม่ได้อนุญาตการใช้กล้อง</span>
-                </div>
-              )}
-
-              {/* Overlay Face Guide */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                <div className="w-32 h-44 border-2 border-cyan-400/80 rounded-[40px] border-dashed animate-pulse"></div>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">รหัสนักศึกษาที่จะลงทะเบียน</label>
-              <input
-                type="text"
-                value={enrollStudentCode}
-                onChange={(e) => setEnrollStudentCode(e.target.value)}
-                className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-                placeholder="เช่น 6731901001"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowBankingKycModal(true)}
-              className="w-full py-3.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-white font-bold text-xs rounded-2xl flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 active:scale-[0.98] transition-all"
-            >
-              <Sparkles className="w-4 h-4 text-cyan-200 animate-spin" />
-              <span>เริ่มสแกน e-KYC (หันซ้าย-ขวา-ยิ้ม-กะพริบตา)</span>
-            </button>
-
-            {enrollSuccess && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-xs text-center flex items-center justify-center gap-2">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>บันทึกและสกัด Feature Vector เรียบร้อย!</span>
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Footer */}
@@ -602,18 +483,6 @@ export default function LoginPage() {
           </div>
         </div>
       )}
-
-      {/* Banking Face e-KYC Modal */}
-      <BankingFaceKycModal
-        isOpen={showBankingKycModal}
-        onClose={() => setShowBankingKycModal(false)}
-        userId={users.find((u) => u.username === enrollStudentCode)?.id || 'user-stu-akkaracha'}
-        studentName={users.find((u) => u.username === enrollStudentCode)?.full_name || 'นายอัครชา เปมะวิภาต'}
-        onSuccess={() => {
-          setShowBankingKycModal(false);
-          setActiveTab('login');
-        }}
-      />
     </div>
   );
 }
