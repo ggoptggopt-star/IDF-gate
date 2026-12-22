@@ -535,37 +535,6 @@ export default function LoginPage() {
             )}
           </div>
         )}
-
-        {/* School Link Divider */}
-        <div className="relative my-6 text-center">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-slate-200"></div>
-          </div>
-          <span className="relative bg-white px-3 text-[11px] text-slate-400 font-medium">
-            เชื่อมต่อระบบสถานศึกษา
-          </span>
-        </div>
-
-        {/* Integration Buttons */}
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => alert('จำลองการเชื่อมโยงระบบฐานข้อมูล ศธ.02')}
-            className="py-2.5 px-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-2xl flex items-center justify-center gap-2 text-slate-700 text-xs font-medium transition-all"
-          >
-            <ShieldCheck className="w-4 h-4 text-blue-600" />
-            <span>ระบบ ศธ.02</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => alert('จำลองการแจ้งเตือนผู้ปกครองผ่าน LINE Messaging API')}
-            className="py-2.5 px-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-2xl flex items-center justify-center gap-2 text-slate-700 text-xs font-medium transition-all"
-          >
-            <MessageCircle className="w-4 h-4 text-[#06C755]" />
-            <span>แจ้งผู้ปกครอง</span>
-          </button>
-        </div>
       </div>
 
       {/* Footer */}
