@@ -709,5 +709,99 @@
     * สร้างสคริปต์ docs/scripts/generate_chapter3.py และไฟล์ docs/บทที่_3_วิธีดำเนินการโครงงาน.docx ฉบับสมบูรณ์ตามมาตรฐาน วก.องครักษ์ (TH SarabunPSK, ตัดคำ pythainlp, สมการ Word Equation 3.1-3.3, ตาราง 3.1-3.9)
     * สร้างสคริปต์ docs/scripts/generate_evaluation_forms.py และไฟล์ docs/แบบบันทึกทดสอบประสิทธิภาพและแบบสอบถามความพึงพอใจ.docx พร้อมพิมพ์แจกกลุ่มตัวอย่าง 22 คน
 [x] ขั้นที่ 13 (ล็อกแผนระบบศูนย์ช่วยเหลือ แชทแผนที่ และ Live Trip เต็มรูปแบบ): อัปเดตส่วน [6], [9.4], [9.8] เรียบร้อยแล้ว ครอบคลุมเมนูหลัก 3 หมวด, แผนที่ Leaflet เลื่อนหมุดในแชท, Dynamic Quick Buttons เปลี่ยนตามขั้น, การบังคับเข้าหน้า Live Trip เต็มหน้าจอหลังสแกนขาออก (บังคับเปิดกล้องถ่ายสดเท่านั้นทั้งตอนถึงจุดหมายและตอนกลับ), และ Timeline หลักฐาน 3 จุดในรายละเอียดประวัติคำร้อง
-[ ] ขั้นตอนถัดไป: อัปเกรดโค้ดจริงใน web-app/ ตามแผนที่ล็อกไว้ใน [9.4] และ [9.8] (Interactive Map Card ในแชท, Dynamic Quick Buttons, Mandatory Full-Screen Live Trip Mode + Live Camera Only และ 3-Point Evidence Timeline), เชื่อมต่อทดสอบฮาร์ดแวร์ ESP32 จริง (iot-esp32/), และเก็บผลกลุ่มตัวอย่าง 22 คนสำหรับทำบทที่ 4 และบทที่ 5
+[x] ขั้นที่ 14 (อัปเกรดโค้ดจริงใน web-app/ ครบทุกฟีเจอร์ + เอกสารครบ 5 บท + Deploy ขึ้น Production บน Vercel + Turso Cloud SQLite แล้ว 100% — ดูรายละเอียดทั้งหมดในข้อ 17 ด้านล่าง)
+================================================================================
+
+
+17. สถานะปัจจุบันและคู่มือส่งต่อ AI เครื่องอื่น (Latest Production Status & AI Handoff Guide)
+    อัปเดตล่าสุด: 23 ธันวาคม 2569 | Commit ล่าสุด: afe0c54 (sync ตรงกันทั้ง branch develop และ main)
+--------------------------------------------------------------------------------
+*** คำแนะนำสำหรับ AI บนเครื่องอื่นที่รับช่วงต่อ ***
+ให้อ่านส่วนที่ 17 นี้เป็นความจริงล่าสุด (Source of Truth) เพราะระบบถูกพัฒนาและปรับปรุงเหนือกว่าแผนเดิมในข้อ 1–16 ไปมากแล้ว
+
+[17.1] ช่องทางออนไลน์จริง & Git Repository
+  - Production URL (Vercel): https://idf-gate.vercel.app
+  - GitHub Repository:       https://github.com/ggoptggopt-star/IDF-gate
+  - Git Branches:            `develop` (ทำงานหลัก) และ `main` (Vercel Auto-Deploy จาก main)
+                             *ทุกครั้งที่แก้โค้ดเสร็จ ให้ commit + push ขึ้น `develop` แล้ว fast-forward merge เข้า `main` และ push `main` เสมอ*
+  - Vercel Root Directory:   `web-app` (สำคัญมาก! ห้ามปล่อยเป็น root ของ repo)
+
+[17.2] สถาปัตยกรรมฐานข้อมูลและไฟล์ภาพปัจจุบัน (Dual-Mode Cloud + Local)
+  - ฐานข้อมูล: Dual-Mode ใน `web-app/src/lib/db.ts` (ทุกฟังก์ชัน `query`, `queryOne`, `execute` เป็น `async/await`)
+    1) บน Vercel Cloud: ใช้ Turso Cloud SQLite (`@libsql/client`) Region Singapore (`aws-ap-southeast-1`)
+       - ฐานข้อมูลจริง: `libsql://smart-gate-ggoptggopt-star.aws-ap-southeast-1.turso.io`
+       - ซิงค์ข้อมูลทั้งหมดขึ้นแล้ว (1 แผนก, 5 กลุ่มเรียน, 15 บัญชีผู้ใช้, 57 คาบเรียนจริง, เวกเตอร์ใบหน้า 128-D)
+    2) บนเครื่อง Local: หากไม่ตั้ง `TURSO_DATABASE_URL` จะสลับใช้ `web-app/data/smart_gate.db` (`node:sqlite` `DatabaseSync`) อัตโนมัติ
+    3) คำสั่งย้ายข้อมูลจากเครื่องขึ้น Turso: `cd web-app && npm run db:push-turso` (สคริปต์ `web-app/scripts/push-to-turso.mjs`)
+  - ตารางในฐานข้อมูล (10 ตาราง):
+    1) departments        2) class_groups       3) users
+    4) courses_schedule   5) face_embeddings    6) leave_requests
+    7) gate_exit_logs     8) live_locations     9) push_subscriptions
+    10) chat_histories    (เพิ่มใหม่! เก็บประวัติแชทแยกตาม user_id เพื่อซิงค์ข้ามเครื่อง PC <-> มือถือ)
+  - การอัปโหลดรูปภาพ (`web-app/src/app/api/upload/route.ts` และ `web-app/src/app/api/face/enroll/route.ts`):
+    * ลำดับ 1: ถ้ามี `BLOB_READ_WRITE_TOKEN` → อัปโหลดขึ้น Vercel Blob CDN (`@vercel/blob`)
+    * ลำดับ 2: ถ้าอยู่บน Vercel แต่ยังไม่มี Blob Token → แปลงเป็น Data URI บีบอัด WebP เก็บใน Turso (ป้องกัน Error `EROFS: read-only file system` 100%)
+    * ลำดับ 3: ถ้ารัน Local → เซฟลง `web-app/public/uploads/` ปกติ
+    * ฝั่ง Client มี `web-app/src/lib/imageCompressor.ts` บีบอัดรูปอัตโนมัติเป็น WebP (~100–250 KB, max 1280px)
+  - Environment Variables ที่ต้องมีใน `web-app/.env.local` และ Vercel Dashboard (ห้าม commit ลง Git):
+    * `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`
+    * `GEMINI_API_KEY`
+    * `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`
+    * `LONGDO_MAP_KEY`, `NEXT_PUBLIC_LONGDO_MAP_KEY` (ตัวเลือก)
+    * `BLOB_READ_WRITE_TOKEN` (สร้างอัตโนมัติเมื่อเปิด Vercel Storage → Blob)
+
+[17.3] ฟีเจอร์ทั้งหมดที่ทำเสร็จแล้วและใช้งานจริง 100%
+  1. ระบบยืนยันตัวตนและความปลอดภัย (`web-app/src/lib/auth.ts`, `/login`):
+     - รหัสผ่านเข้ารหัสด้วย `scrypt` + Signed `HttpOnly` Session Cookie (`sgp_session`)
+     - รหัสผ่านเริ่มต้นทุกบัญชีทดสอบ: `123456` (มีปุ่ม Quick Sign-in บน `/login`)
+     - ลบปุ่มจำลอง "ระบบ ศธ.02", "แจ้งผู้ปกครอง (LINE)" และแท็บ "ลงทะเบียนใบหน้า" สาธารณะออกจาก `/login` แล้ว (ลงทะเบียนใบหน้าได้เฉพาะใน `/profile` หลังล็อกอินเท่านั้น)
+  2. ระบบสแกนใบหน้า 128-D เข้มงวดทั้งหน้าล็อกอินและหน้าประตูไม้กั้น:
+     - โมเดล: `@vladmandic/face-api` (68 landmarks + 128-D descriptor, `TinyFaceDetector inputSize: 416`)
+     - เกณฑ์ความเหมือนเข้มงวด (`web-app/src/lib/faceRecognition.ts`, `/api/auth/face-login`, `/api/gate/verify-face`):
+       * Euclidean Distance <= `0.40` และ Margin ห่างจากอันดับ 2 >= `0.06`
+       * ตรวจคุณภาพใบหน้า (`score >= 0.70`, ขนาดใบหน้า >= 15–18% ของจอ) และต้องตรงคนเดิม **3 เฟรมต่อเนื่อง** แล้วเฉลี่ยเวกเตอร์ส่งให้เซิร์ฟเวอร์ตรวจสอบซ้ำ
+       * ปิดช่องโหว่ Client Fallback ใน `AuthContext.tsx` และล็อกสิทธิ์ `admin`/`guard` บน `/api/gate/verify-face` (ลบ `mock_scenario` ออกแล้ว)
+     - หน้าสแกนลงทะเบียนใบหน้า e-KYC (`web-app/src/components/BankingFaceKycModal.tsx`):
+       * ดีไซน์โทนขาวคลีนเต็มจอมือถือ (`bg-white`, `min-h-[100dvh]`) กรอบเจาะรูปศีรษะ+ใบหูซ้าย-ขวา (`#kyc-head-ears-mask`)
+       * ลบป้ายเทคนิค, ลบแถบจำลองท่าทาง AI และลบปุ่ม "ถ่ายภาพท่านี้" ออกแล้ว (จับท่าทาง 5 ท่าอัตโนมัติ 100%)
+  3. ตารางเรียนจริง 57 คาบ & ระบบข้ามขั้นที่ 1 อัตโนมัติ (`web-app/src/lib/scheduleHelper.ts`):
+     - นำเข้าตารางเรียนจริง วก.องครักษ์ ภาคเรียนที่ 2/2569 ครบทั้ง 5 ห้อง (`ปวช.1/1`–`ปวส.2/1`) จาก `timetable/*.jpg`
+     - ช่วงพักเที่ยง `12:00–13:00 น.` หรือคาบเรียนรู้ด้วยตนเอง/คาบว่าง → **ข้ามขั้นที่ 1 อัตโนมัติ** ส่งตรงครูที่ปรึกษา (`current_step = 2`)
+     - มีปุ่มดูตารางเรียนสดของห้องตัวเองในแชท (`📚 ดูตารางเรียนของห้องฉัน`)
+  4. กฎเวลาคำร้อง, ตัดรอบ 16:30 น. และระบบหมดอายุ (`web-app/src/lib/requestExpiry.ts`, `ChatMapPicker.tsx`):
+     - **ตัดรอบเวลาเลิกเรียน 16:30 น.**: หลัง 16:30 น. ปิดปุ่ม "วันนี้" และปฏิเสธคำร้องสำหรับวันนี้ทั้งหน้าเลือกเวลาและ Backend
+     - **ห้ามขอเวลาย้อนหลัง** และ **จำกัดวันละ 1 คำร้องที่ยังไม่จบ** (ทั้งวันนี้และวันล่วงหน้า)
+     - หมดอายุอัตโนมัติ (`expired`) เมื่อเลย `leave_date` หรือ `allowed_end_time` (เฉพาะ `pending`/`approved`)
+     - กรณีออกไปแล้ว (`completed_exit`) มีระยะผ่อนผันขากลับ 30 นาที พร้อมแจ้งเตือน Web Push หากกลับช้า
+     - หน้า `/requests/[id]` แสดงรายละเอียดคำร้องแบบหน้าเดียวพอดีจอมือถือ (ซ่อน BottomNav)
+  5. ระบบแชท AI + ซิงค์ประวัติแชทข้ามเครื่อง + ปุ่มทดสอบ 24 ชม. (`web-app/src/app/chat/page.tsx`):
+     - **ซิงค์ประวัติแชทข้ามเครื่อง PC <-> มือถือ**: บันทึกลงตาราง `chat_histories` ผ่าน `/api/chat/history` และดึงอัปเดตอัตโนมัติทุก **3 วินาที** แยกตามบัญชี (`user_id`)
+     - **Auto-Recovery** กรณีเน็ตหลุดระหว่างคุยแชท
+     - **เลย์เอาต์หน้าแชทมือถือแบบเต็มจอ (`fixed top-0 bottom-16`)** หัว-ท้ายตรึงแน่นไม่มีช่องว่างและไม่โดน BottomNav บัง + ล็อก Viewport ห้ามย่อ/ซูมทั้งเว็บ (`layout.tsx`, `globals.css`) โดยยังซูมในแผนที่ Leaflet ได้ปกติ
+     - **ปุ่มทดสอบ 24 ชม. เหนือช่องแชทนักเรียน** (`/api/requests/test-pass`):
+       * `⚡ ทดสอบขอออก (24 ชม.)` — สร้างคำร้องทดสอบ (`req-test-...`) อนุมัติครบ 5 ขั้นทันที ช่วงเวลา `00:00–23:59 น.` สแกนหน้าประตูได้ทุกเวลา (ล็อกไม่ให้กดซ้ำจนกว่าจะเดินทางจบหรือกดลบ)
+       * `🗑️ ลบ` — ลบเฉพาะคำร้องทดสอบ `req-test-...` ได้ตลอดเวลาโดยไม่กระทบคำร้องจริง
+  6. ระบบบังคับนำทาง GPS อัตโนมัติหลังสแกนหน้าผ่านประตู (`ActiveTripGuard.tsx`, `/api/requests/active-trip`, `/trip/[id]`):
+     - ทันทีที่นักเรียนสแกนหน้าขาออกผ่านที่ `/gate` → มือถือบัญชีนักเรียนจะ **เด้งเข้าหน้า `/trip/[id]` อัตโนมัติภายใน ≤ 3 วินาที**
+     - หากหลุดเว็บ/ปิดแอป/เปิดใหม่ → ดึงกลับเข้าหน้า `/trip/[id]` เดิมอัตโนมัติ (ซิงค์จากฐานข้อมูล)
+     - **ล็อกไม่ให้ออกจากหน้า GPS**: ซ่อนปุ่มย้อนกลับบนเว็บ + ดักปุ่ม Back ของมือถือและเบราว์เซอร์ (`popstate`) ตลอดทริปจนกว่าจะถ่ายรูปเช็คอินครบขั้นตอน (หรือสแกนหน้าขากลับที่ประตู)
+     - **เมื่อทำครบขั้นตอนแล้วออกหน้า GPS กลับหน้าแรก (`/`) อัตโนมัติทันที** ไม่ต้องกดปุ่ม
+  7. โปรไฟล์, รูปโปรไฟล์, PDPA และแจ้งเตือน:
+     - **รูปเริ่มต้นเป็นคนไม่ระบุตัวตน (Anonymous Silhouette SVG)** ทุกบัญชีทั้งหน้าแรก `/`, หน้าโปรไฟล์ `/profile` และหมุดแผนที่ GPS (`/trip/[id]`) ผ่าน `UserAvatar.tsx`
+     - หน้า `/profile` มี **ปุ่มกล้อง** แตะแล้วเปิด Popup: ดูรูปโปรไฟล์ / ถ่ายรูปโปรไฟล์ / อัปโหลดรูปโปรไฟล์ / ลบรูปกลับเป็นไม่ระบุตัวตน (บันทึกผ่าน `/api/users/avatar` และซิงค์ทุกหน้า)
+     - **PDPA**: ให้กดยินยอมครั้งเดียวตอนล็อกอินครั้งแรก (`PdpaGpsModal.tsx`) ส่วนใน `/profile` เปิดอ่านได้อย่างเดียว (ไม่มีปุ่มยืนยัน)
+     - **การแจ้งเตือน (`NotificationManager.tsx`)**: ลบแถบสีน้ำเงินด้านบนออกแล้ว เปลี่ยนเป็น Popup ถามครั้งเดียวเหมือน PDPA
+
+[17.4] กฎการทำงานและข้อตกลงสำคัญสำหรับ AI ที่รับช่วงต่อ
+  1. **ถามยืนยันความต้องการก่อนเสมอ** (เสนอทางเลือกแบบมีหมายเลขพร้อมระบุ `(แนะนำ)`) ก่อนแก้โค้ดในงานที่ไม่ใช่การแก้บั๊กตรงๆ
+  2. **ชื่อครู/ผู้ใช้ในข้อความแชท**: ใช้คำนำหน้า `"คุณ"` ห้ามใส่วงเล็บตำแหน่งต่อท้ายชื่อ และห้ามใช้คำว่า `"ศูนย์ช่วยเหลือ"`
+  3. **การ Build & Deploy**:
+     - รันทดสอบในเครื่อง: `cd web-app && npm run build` (ต้องผ่าน TypeScript 0 errors) แล้ว `npm run start`
+     - อัปเดตขึ้น Vercel: commit + push บน `develop` → merge `--ff-only` เข้า `main` → push `main` (Vercel จะ Auto-Deploy ภายใน ~1 นาที)
+  4. **เล่มรายงานโครงงาน Word**: อยู่ที่ `docs/เล่มโครงงาน_SmartGatePassAI_ครบ5บท_ฉบับสมบูรณ์.docx` (ตรวจสอบแล้วว่าตรงกับระบบจริง ไม่มีส่วน `ศธ.02` และกล่าวถึง LINE เฉพาะในบทที่ 2 งานวิจัยอื่น และบทที่ 5 ข้อเสนอแนะในอนาคต)
+
+[17.5] สิ่งที่อาจทำต่อได้ในอนาคต (Optional Next Steps)
+  - เปิด **Vercel Storage → Blob** บนแดชบอร์ด Vercel (เพื่อให้รูปอัปโหลดเก็บเป็น CDN URL แทน Data URI ใน Turso)
+  - ปรับเฟิร์มแวร์ ESP32 (`iot-esp32/`) ให้ดึงคำสั่งเปิดไม้กั้นจาก `https://idf-gate.vercel.app` แบบ Polling (กรณีใช้บอร์ด ESP32 จริงคู่กับเว็บ Cloud)
+  - ซ่อนหรือลบปุ่ม `⚡ ทดสอบขอออก (24 ชม.)` ออกจากหน้าแชทเมื่อเสร็จสิ้นการทดสอบและพร้อมส่งมอบงานจริง
 ================================================================================
