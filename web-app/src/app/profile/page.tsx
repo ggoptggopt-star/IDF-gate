@@ -360,25 +360,20 @@ export default function ProfilePage() {
           {user?.department_name || 'แผนกวิชาเทคโนโลยีธุรกิจดิจิทัล'} • วก.องครักษ์
         </p>
 
-        {/* PDPA Consent Badge */}
+        {/* PDPA Consent Badge (Read-only info trigger; 1-time consent happens on first login) */}
         <div className="mt-3">
-          {pdpaConsent || user?.pdpa_consented ? (
-            <button
-              onClick={() => setShowPdpaModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold hover:bg-emerald-100 transition-colors"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-              <span>ยินยอมรับทราบนโยบาย PDPA แล้ว ✓</span>
-            </button>
-          ) : (
-            <button
-              onClick={() => setShowPdpaModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-semibold hover:bg-amber-100 transition-colors animate-pulse"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
-              <span>กดยืนยันรับทราบนโยบาย PDPA (จำเป็น)</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowPdpaModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold hover:bg-emerald-100 transition-colors cursor-pointer"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            <span>
+              {pdpaConsent || user?.pdpa_consented
+                ? 'ยินยอมรับทราบนโยบาย PDPA แล้ว ✓'
+                : 'ดูนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)'}
+            </span>
+          </button>
         </div>
 
         {/* 3 Stats Boxes (Screen 4 Stats) */}
@@ -560,7 +555,7 @@ export default function ProfilePage() {
             <div className="bg-slate-50 p-3 rounded-2xl space-y-2 border border-slate-200/80 text-[11px]">
               <div className="flex items-start gap-1.5">
                 <span className="font-bold text-slate-800 shrink-0">1. ข้อมูลชีวมิติ (Biometrics):</span>
-                <span className="text-slate-600">จัดเก็บเวกเตอร์คุณลักษณะใบหน้า AI 512 มิติ สำหรับสแกนเปิดไม้กั้นอัตโนมัติ</span>
+                <span className="text-slate-600">จัดเก็บเวกเตอร์คุณลักษณะใบหน้า AI 128 มิติ สำหรับสแกนเปิดไม้กั้นอัตโนมัติ</span>
               </div>
               <div className="flex items-start gap-1.5">
                 <span className="font-bold text-slate-800 shrink-0">2. พิกัดตำแหน่ง (GPS):</span>
@@ -572,19 +567,13 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            <div className="flex gap-2 pt-2">
+            <div className="pt-2">
               <button
+                type="button"
                 onClick={() => setShowPdpaModal(false)}
-                className="flex-1 py-2.5 bg-slate-100 text-slate-700 text-xs font-semibold rounded-xl"
+                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
               >
                 ปิด
-              </button>
-              <button
-                onClick={handleConfirmPdpa}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>ยอมรับและยินยอม</span>
               </button>
             </div>
           </div>
