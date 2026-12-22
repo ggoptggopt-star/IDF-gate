@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { put } from '@vercel/blob';
 import { execute, queryOne } from '@/lib/db';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,37 +20,38 @@ export async function POST(req: NextRequest) {
 
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
-    // Ensure uploads directory exists
-    const uploadsDir = path.join(process.cwd(), 'public', 'uploads', 'faces', user_id);
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-    }
+    // Save base64 snapshot images (Vercel Blob on cloud, local disk otherwise)
+    const saveSnapshot = async (angle: string, dataUri?: string): Promise<string> => {
+      const fallbackLocal = `/uploads/faces/${user_id}/${angle}.jpg`;
+      if (!dataUri || !dataUri.startsWith('data:image')) return fallbackLocal;
+      const base64Data = dataUri.replace(/^data:image\/\w+;base64,/, '');
+      const buf = Buffer.from(base64Data, 'base64');
 
-    // Save base64 snapshot images if provided
-    let straightPath = `/uploads/faces/${user_id}/straight.jpg`;
-    let leftPath = `/uploads/faces/${user_id}/left.jpg`;
-    let rightPath = `/uploads/faces/${user_id}/right.jpg`;
-    let smilePath = `/uploads/faces/${user_id}/smile.jpg`;
+      if (process.env.BLOB_READ_WRITE_TOKEN) {
+        const blob = await put(`uploads/faces/${user_id}/${angle}-${Date.now()}.jpg`, buf, {
+          access: 'public',
+          contentType: 'image/jpeg',
+        });
+        return blob.url;
+      }
 
-    if (snapshots.straight && snapshots.straight.startsWith('data:image')) {
-      const base64Data = snapshots.straight.replace(/^data:image\/\w+;base64,/, '');
-      fs.writeFileSync(path.join(uploadsDir, 'straight.jpg'), Buffer.from(base64Data, 'base64'));
-    }
-    if (snapshots.left && snapshots.left.startsWith('data:image')) {
-      const base64Data = snapshots.left.replace(/^data:image\/\w+;base64,/, '');
-      fs.writeFileSync(path.join(uploadsDir, 'left.jpg'), Buffer.from(base64Data, 'base64'));
-    }
-    if (snapshots.right && snapshots.right.startsWith('data:image')) {
-      const base64Data = snapshots.right.replace(/^data:image\/\w+;base64,/, '');
-      fs.writeFileSync(path.join(uploadsDir, 'right.jpg'), Buffer.from(base64Data, 'base64'));
-    }
-    if (snapshots.smile && snapshots.smile.startsWith('data:image')) {
-      const base64Data = snapshots.smile.replace(/^data:image\/\w+;base64,/, '');
-      fs.writeFileSync(path.join(uploadsDir, 'smile.jpg'), Buffer.from(base64Data, 'base64'));
-    }
+      const uploadsDir = path.join(process.cwd(), 'public', 'uploads', 'faces', user_id);
+      if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+      }
+      fs.writeFileSync(path.join(uploadsDir, `${angle}.jpg`), buf);
+      return fallbackLocal;
+    };
+
+    const [straightPath, leftPath, rightPath, smilePath] = await Promise.all([
+      saveSnapshot('straight', snapshots.straight),
+      saveSnapshot('left', snapshots.left),
+      saveSnapshot('right', snapshots.right),
+      saveSnapshot('smile', snapshots.smile),
+    ]);
 
     // Update users table
-    execute(`
+    await execute(`
       UPDATE users 
       SET is_face_enrolled = 1,
           face_enrolled_at = ?
@@ -57,7 +59,7 @@ export async function POST(req: NextRequest) {
     `, nowStr, user_id);
 
     // Save or update face_embeddings record
-    const existing = queryOne(`SELECT id FROM face_embeddings WHERE user_id = ?`, user_id);
+    const existing = await queryOne(`SELECT id FROM face_embeddings WHERE user_id = ?`, user_id);
     const newEmbedId = `emb-${Date.now()}`;
     const embeddingJson =
       Array.isArray(embedding_vector) && embedding_vector.length === 128
@@ -65,7 +67,7 @@ export async function POST(req: NextRequest) {
         : null;
 
     if (existing) {
-      execute(`
+      await execute(`
         UPDATE face_embeddings
         SET embedding_vector = COALESCE(?, embedding_vector),
             sample_image_path = ?,
@@ -78,7 +80,7 @@ export async function POST(req: NextRequest) {
         WHERE user_id = ?
       `, embeddingJson, straightPath, straightPath, leftPath, rightPath, smilePath, liveness_score, nowStr, user_id);
     } else {
-      execute(`
+      await execute(`
         INSERT INTO face_embeddings (
           id, user_id, embedding_vector, sample_image_path, snapshot_straight, snapshot_left, snapshot_right, snapshot_smile, liveness_score, is_active, created_at
         ) VALUES (
@@ -87,7 +89,7 @@ export async function POST(req: NextRequest) {
       `, newEmbedId, user_id, embeddingJson, straightPath, straightPath, leftPath, rightPath, smilePath, liveness_score, nowStr);
     }
 
-    const updatedUser = queryOne(`
+    const updatedUser = await queryOne(`
       SELECT id, username, full_name, role, is_face_enrolled, face_enrolled_at 
       FROM users WHERE id = ?
     `, user_id);

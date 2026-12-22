@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Active trip = student has passed exit gate (completed_exit) and trip is NOT yet completed
-    const activeTrip = queryOne<{
+    const activeTrip = await queryOne<{
       id: string;
       request_code: string;
       trip_stage: string | null;

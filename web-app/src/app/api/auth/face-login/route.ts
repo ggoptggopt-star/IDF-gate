@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const rows = query<{ user_id: string; embedding_vector: string }>(`
+    const rows = await query<{ user_id: string; embedding_vector: string }>(`
       SELECT fe.user_id, fe.embedding_vector
       FROM face_embeddings fe
       JOIN users u ON fe.user_id = u.id
@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const user = queryOne<User>(`
+    const user = await queryOne<User>(`
       SELECT 
         u.id, u.username, u.full_name, u.role, u.class_group_id, u.department_id,
         u.phone, u.email, u.avatar_url,

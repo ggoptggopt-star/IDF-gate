@@ -6,7 +6,7 @@ export async function GET() {
     const today = new Date().toISOString().split('T')[0];
 
     // Fetch all students who have an approved leave request
-    const whitelist = query(`
+    const whitelist = await query(`
       SELECT 
         u.id as student_id,
         u.username as student_code,

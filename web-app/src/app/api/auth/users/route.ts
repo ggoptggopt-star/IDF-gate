@@ -4,7 +4,7 @@ import { User } from '@/types';
 
 export async function GET() {
   try {
-    const users = query<User>(`
+    const users = await query<User>(`
       SELECT 
         u.id, u.username, u.full_name, u.role, u.class_group_id, u.department_id,
         u.phone, u.email, u.avatar_url,

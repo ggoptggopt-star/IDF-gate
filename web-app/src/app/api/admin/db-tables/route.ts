@@ -21,28 +21,31 @@ export async function GET(req: NextRequest) {
     const tableName = searchParams.get('table');
 
     // 1. Get summary of all 7 tables
-    const tableSummaries = Object.keys(TABLES_INFO).map((name) => {
-      try {
-        const countRow = query<{ c: number }>(`SELECT COUNT(*) as c FROM ${name}`)[0];
-        return {
-          name,
-          thaiName: TABLES_INFO[name].thaiName,
-          desc: TABLES_INFO[name].desc,
-          count: countRow ? countRow.c : 0,
-        };
-      } catch (e) {
-        return {
-          name,
-          thaiName: TABLES_INFO[name].thaiName,
-          desc: TABLES_INFO[name].desc,
-          count: 0,
-        };
-      }
-    });
+    const tableSummaries = await Promise.all(
+      Object.keys(TABLES_INFO).map(async (name) => {
+        try {
+          const rows = await query<{ c: number }>(`SELECT COUNT(*) as c FROM ${name}`);
+          const countRow = rows[0];
+          return {
+            name,
+            thaiName: TABLES_INFO[name].thaiName,
+            desc: TABLES_INFO[name].desc,
+            count: countRow ? Number(countRow.c) : 0,
+          };
+        } catch (e) {
+          return {
+            name,
+            thaiName: TABLES_INFO[name].thaiName,
+            desc: TABLES_INFO[name].desc,
+            count: 0,
+          };
+        }
+      })
+    );
 
     // 2. If specific table requested, return schema and rows (mask sensitive password_hash)
     if (tableName && TABLES_INFO[tableName]) {
-      const rawData = query<Record<string, any>>(`SELECT * FROM ${tableName} ORDER BY rowid DESC`);
+      const rawData = await query<Record<string, any>>(`SELECT * FROM ${tableName} ORDER BY rowid DESC`);
       const tableData = tableName === 'users'
         ? rawData.map((row) => ({
             ...row,

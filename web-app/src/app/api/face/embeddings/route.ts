@@ -3,7 +3,7 @@ import { query, execute } from '@/lib/db';
 
 export async function GET() {
   try {
-    const rows = query<any>(`
+    const rows = await query<any>(`
       SELECT
         fe.user_id,
         fe.embedding_vector,
@@ -64,7 +64,7 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    execute(
+    await execute(
       `UPDATE face_embeddings SET embedding_vector = ? WHERE user_id = ?`,
       JSON.stringify(embedding_vector),
       user_id

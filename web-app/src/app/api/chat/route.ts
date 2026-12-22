@@ -314,7 +314,7 @@ export async function POST(req: NextRequest) {
     };
 
     // Query active leave request for this student to answer status queries
-    const activeReq = queryOne<LeaveRequest>(
+    const activeReq = await queryOne<LeaveRequest>(
       `SELECT lr.*, 
         u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name,
         u1.full_name as step1_approver_name,
@@ -337,12 +337,12 @@ export async function POST(req: NextRequest) {
     );
 
     // Query student user info & real class group schedule from DB
-    const studentUser = queryOne<any>(
+    const studentUser = await queryOne<any>(
       `SELECT * FROM users WHERE id = ?`,
       [student_id]
     );
-    const studentGroupInfo = getStudentGroupInfo(student_id);
-    const studentCourses = getCoursesForClassGroup(studentGroupInfo.class_group_id);
+    const studentGroupInfo = await getStudentGroupInfo(student_id);
+    const studentCourses = await getCoursesForClassGroup(studentGroupInfo.class_group_id);
     const dynamicScheduleText = formatScheduleBulletList(studentGroupInfo.group_code, studentCourses);
     let studentDisplayName = 'คุณ';
     if (studentUser?.full_name) {
@@ -980,7 +980,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
           // Both start_time AND end_time are provided!
           if (!slots.attachment_prompted && !slots.attachment_path && !isNoAttachment) {
             slots.attachment_prompted = true;
-            const previewRouting = resolveApprovalRouting(
+            const previewRouting = await resolveApprovalRouting(
               studentGroupInfo.class_group_id,
               slots.leave_date || todayDefault,
               slots.allowed_start_time,
@@ -1016,7 +1016,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
 
     // 3. If is_complete is true, validate cutoff (16:30 น.) & past times, expire outdated requests, and enforce max 1 active request per leave_date
     if (aiResult.is_complete && finalSlots.destination_name && finalSlots.allowed_start_time && finalSlots.allowed_end_time) {
-      expireOutdatedRequests();
+      await expireOutdatedRequests();
       const targetLeaveDate = finalSlots.leave_date || todayDefault;
       const dateTimeCheck = validateLeaveDateTime(
         targetLeaveDate,
@@ -1027,7 +1027,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       // Enforce 1 active request per day (both today and future dates):
       // Student must finish (returned/expired/rejected) or cancel the existing request for that date first.
       const existingSameDay = dateTimeCheck.valid
-        ? queryOne<LeaveRequest>(
+        ? await queryOne<LeaveRequest>(
             `SELECT * FROM leave_requests
              WHERE student_id = ?
                AND leave_date = ?
@@ -1054,7 +1054,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
             : 'กำลังเดินทางนอกวิทยาลัย';
         aiResult.is_complete = false;
         aiResult.replyMessage = `⚠️ วันที่ ${targetLeaveDate} คุณมีคำร้องที่ยังไม่เสร็จสิ้นอยู่แล้วครับ (${existingSameDay.request_code} • ${existingSameDay.destination_name || 'นอกวิทยาลัย'} • เวลา ${existingSameDay.allowed_start_time}-${existingSameDay.allowed_end_time} • สถานะ: ${statusLabel})\n\nระบบอนุญาตให้ขอออกได้วันละ 1 คำร้องที่ยังไม่จบครับ หากต้องการขอในวันเดิม กรุณารอให้คำร้องเดิมจบหรือกดปุ่ม "ยกเลิกคำขอ" ก่อน หรือสามารถเลือกขอสำหรับวันถัดไปที่ยังว่างได้ครับ`;
-        createdRequest = queryOne<LeaveRequest>(`
+        createdRequest = await queryOne<LeaveRequest>(`
           SELECT lr.*, 
             u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name,
             u1.full_name as step1_approver_name,
@@ -1075,7 +1075,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
         `, existingSameDay.id) || null;
       } else {
       // Lookup student info
-      const student = queryOne(`
+      const student = await queryOne(`
         SELECT u.*, cg.advisor_teacher_id, d.head_teacher_id
         FROM users u
         LEFT JOIN class_groups cg ON u.class_group_id = cg.id
@@ -1084,7 +1084,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       `, student_id);
 
       const actualLeaveDate = finalSlots.leave_date || todayDefault;
-      const routing = resolveApprovalRouting(
+      const routing = await resolveApprovalRouting(
         student?.class_group_id,
         actualLeaveDate,
         finalSlots.allowed_start_time,
@@ -1092,7 +1092,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       );
       const matchedCourse = routing.matchedCourse;
 
-      const maxRow = queryOne<{ max_seq: number | null }>(
+      const maxRow = await queryOne<{ max_seq: number | null }>(
         `SELECT MAX(CAST(SUBSTR(request_code, INSTR(request_code, '-2569-') + 6) AS INTEGER)) as max_seq FROM leave_requests WHERE request_code LIKE '#GP-2569-%'`
       );
       const nextSeq = Math.max(100, Number(maxRow?.max_seq || 0)) + 1;
@@ -1109,7 +1109,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       const step1ActedAt = skipStep1 ? nowSql : null;
       const step2AdvisorId = student?.advisor_teacher_id || 'user-t-atthamed';
 
-      execute(`
+      await execute(`
         INSERT INTO leave_requests (
           id, request_code, student_id, course_id, category, reason, destination_name, destination_lat, destination_lng, attachment_path,
           leave_date, allowed_start_time, allowed_end_time, current_step, overall_status,
@@ -1138,7 +1138,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
         'user-deputy-chaiyot'
       );
 
-      createdRequest = (queryOne<LeaveRequest>(`
+      createdRequest = (await queryOne<LeaveRequest>(`
         SELECT lr.*, 
           u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name,
           u1.full_name as step1_approver_name,

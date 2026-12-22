@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
     
     if (initial_lat && initial_lng) {
-      execute(`
+      await execute(`
         UPDATE users 
         SET pdpa_consented = ?, 
             pdpa_consented_at = ?,
@@ -21,14 +21,14 @@ export async function POST(req: NextRequest) {
         WHERE id = ?
       `, consent ? 1 : 0, consent ? nowStr : null, initial_lat, initial_lng, user_id);
     } else {
-      execute(`
+      await execute(`
         UPDATE users 
         SET pdpa_consented = ?, pdpa_consented_at = ?
         WHERE id = ?
       `, consent ? 1 : 0, consent ? nowStr : null, user_id);
     }
 
-    const updated = queryOne(`SELECT id, username, full_name, role, pdpa_consented, pdpa_consented_at, home_lat, home_lng FROM users WHERE id = ?`, user_id);
+    const updated = await queryOne(`SELECT id, username, full_name, role, pdpa_consented, pdpa_consented_at, home_lat, home_lng FROM users WHERE id = ?`, user_id);
     return NextResponse.json({ success: true, user: updated });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

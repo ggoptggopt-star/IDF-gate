@@ -12,11 +12,11 @@ export async function GET(req: NextRequest) {
     const studentId = searchParams.get('student_id') || '';
 
     const groupInfo = studentId
-      ? getStudentGroupInfo(studentId)
+      ? await getStudentGroupInfo(studentId)
       : { class_group_id: null, group_code: null, level: null, advisor_teacher_id: null };
 
     const todayDow = getDayOfWeekBangkok();
-    const allCourses = getCoursesForClassGroup(groupInfo.class_group_id);
+    const allCourses = await getCoursesForClassGroup(groupInfo.class_group_id);
     const todayCourses = allCourses.filter((c) => c.day_of_week === todayDow);
 
     // Find next upcoming course if no class today

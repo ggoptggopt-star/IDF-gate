@@ -1,12 +1,87 @@
+import { createClient, type Client, type InValue } from '@libsql/client';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
-let dbInstance: DatabaseSync | null = null;
+let localDbInstance: DatabaseSync | null = null;
+let tursoClient: Client | null = null;
+let tursoInitPromise: Promise<void> | null = null;
+
+export function isTursoEnabled(): boolean {
+  return Boolean(process.env.TURSO_DATABASE_URL && process.env.TURSO_DATABASE_URL.trim().length > 0);
+}
+
+function getTursoClient(): Client {
+  if (!tursoClient) {
+    tursoClient = createClient({
+      url: process.env.TURSO_DATABASE_URL!.trim(),
+      authToken: process.env.TURSO_AUTH_TOKEN?.trim() || undefined,
+    });
+  }
+  return tursoClient;
+}
+
+async function ensureTursoInitialized(): Promise<Client> {
+  const client = getTursoClient();
+  if (!tursoInitPromise) {
+    tursoInitPromise = (async () => {
+      try {
+        const schemaPath = path.join(process.cwd(), 'src', 'lib', 'schema.sql');
+        if (fs.existsSync(schemaPath)) {
+          const schemaSql = fs.readFileSync(schemaPath, 'utf8');
+          await client.executeMultiple(schemaSql);
+        }
+        const safeMigrations = [
+          `ALTER TABLE leave_requests ADD COLUMN is_return_required INTEGER NOT NULL DEFAULT 1;`,
+          `ALTER TABLE leave_requests ADD COLUMN trip_stage TEXT DEFAULT 'not_started';`,
+          `ALTER TABLE leave_requests ADD COLUMN dest_arrived_at TEXT;`,
+          `ALTER TABLE leave_requests ADD COLUMN return_arrived_at TEXT;`,
+          `ALTER TABLE leave_requests ADD COLUMN current_lat REAL;`,
+          `ALTER TABLE leave_requests ADD COLUMN current_lng REAL;`,
+          `ALTER TABLE leave_requests ADD COLUMN dest_checkin_photo_path TEXT;`,
+          `ALTER TABLE leave_requests ADD COLUMN return_checkin_photo_path TEXT;`,
+          `ALTER TABLE leave_requests ADD COLUMN late_notified_at TEXT;`,
+          `ALTER TABLE users ADD COLUMN home_lat REAL;`,
+          `ALTER TABLE users ADD COLUMN home_lng REAL;`,
+          `ALTER TABLE users ADD COLUMN home_address TEXT;`,
+          `ALTER TABLE users ADD COLUMN is_face_enrolled INTEGER DEFAULT 0;`,
+          `ALTER TABLE users ADD COLUMN face_enrolled_at TEXT;`,
+          `ALTER TABLE face_embeddings ADD COLUMN snapshot_straight TEXT;`,
+          `ALTER TABLE face_embeddings ADD COLUMN snapshot_left TEXT;`,
+          `ALTER TABLE face_embeddings ADD COLUMN snapshot_right TEXT;`,
+          `ALTER TABLE face_embeddings ADD COLUMN snapshot_smile TEXT;`,
+          `ALTER TABLE face_embeddings ADD COLUMN liveness_score REAL DEFAULT 0.985;`,
+          `CREATE TABLE IF NOT EXISTS push_subscriptions (
+            id TEXT PRIMARY KEY,
+            user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            user_agent TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+          );`,
+          `CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);`,
+        ];
+        for (const sql of safeMigrations) {
+          try {
+            await client.execute(sql);
+          } catch {
+            // Column or table already exists
+          }
+        }
+      } catch (err) {
+        console.warn('Turso schema init warning:', err);
+      }
+    })();
+  }
+  await tursoInitPromise;
+  return client;
+}
 
 export function getDb(): DatabaseSync {
-  if (dbInstance) {
-    return dbInstance;
+  if (localDbInstance) {
+    return localDbInstance;
   }
 
   const isVercel = process.env.VERCEL === '1';
@@ -25,79 +100,49 @@ export function getDb(): DatabaseSync {
     }
   }
 
-  dbInstance = new DatabaseSync(dbPath);
+  localDbInstance = new DatabaseSync(dbPath);
 
   // Enable WAL mode & foreign keys for performance and data integrity
-  dbInstance.exec('PRAGMA journal_mode = WAL;');
-  dbInstance.exec('PRAGMA foreign_keys = ON;');
+  localDbInstance.exec('PRAGMA journal_mode = WAL;');
+  localDbInstance.exec('PRAGMA foreign_keys = ON;');
 
   // Initialize schema if not present
   const schemaPath = path.join(process.cwd(), 'src', 'lib', 'schema.sql');
   if (fs.existsSync(schemaPath)) {
     const schemaSql = fs.readFileSync(schemaPath, 'utf8');
-    dbInstance.exec(schemaSql);
+    localDbInstance.exec(schemaSql);
   }
 
   // Safe migrations for newly added columns if table already exists
+  const safeAlters = [
+    `ALTER TABLE leave_requests ADD COLUMN is_return_required INTEGER NOT NULL DEFAULT 1;`,
+    `ALTER TABLE leave_requests ADD COLUMN trip_stage TEXT DEFAULT 'not_started';`,
+    `ALTER TABLE leave_requests ADD COLUMN dest_arrived_at TEXT;`,
+    `ALTER TABLE leave_requests ADD COLUMN return_arrived_at TEXT;`,
+    `ALTER TABLE leave_requests ADD COLUMN current_lat REAL;`,
+    `ALTER TABLE leave_requests ADD COLUMN current_lng REAL;`,
+    `ALTER TABLE leave_requests ADD COLUMN dest_checkin_photo_path TEXT;`,
+    `ALTER TABLE leave_requests ADD COLUMN return_checkin_photo_path TEXT;`,
+    `ALTER TABLE users ADD COLUMN home_lat REAL;`,
+    `ALTER TABLE users ADD COLUMN home_lng REAL;`,
+    `ALTER TABLE users ADD COLUMN home_address TEXT;`,
+    `ALTER TABLE users ADD COLUMN is_face_enrolled INTEGER DEFAULT 0;`,
+    `ALTER TABLE users ADD COLUMN face_enrolled_at TEXT;`,
+    `ALTER TABLE leave_requests ADD COLUMN late_notified_at TEXT;`,
+    `ALTER TABLE face_embeddings ADD COLUMN snapshot_straight TEXT;`,
+    `ALTER TABLE face_embeddings ADD COLUMN snapshot_left TEXT;`,
+    `ALTER TABLE face_embeddings ADD COLUMN snapshot_right TEXT;`,
+    `ALTER TABLE face_embeddings ADD COLUMN snapshot_smile TEXT;`,
+    `ALTER TABLE face_embeddings ADD COLUMN liveness_score REAL DEFAULT 0.985;`,
+  ];
+  for (const stmt of safeAlters) {
+    try {
+      localDbInstance.exec(stmt);
+    } catch {}
+  }
+
   try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN is_return_required INTEGER NOT NULL DEFAULT 1;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN trip_stage TEXT DEFAULT 'not_started';`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN dest_arrived_at TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN return_arrived_at TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN current_lat REAL;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN current_lng REAL;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN dest_checkin_photo_path TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN return_checkin_photo_path TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE users ADD COLUMN home_lat REAL;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE users ADD COLUMN home_lng REAL;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE users ADD COLUMN home_address TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE users ADD COLUMN is_face_enrolled INTEGER DEFAULT 0;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE users ADD COLUMN face_enrolled_at TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE leave_requests ADD COLUMN late_notified_at TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE face_embeddings ADD COLUMN snapshot_straight TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE face_embeddings ADD COLUMN snapshot_left TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE face_embeddings ADD COLUMN snapshot_right TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE face_embeddings ADD COLUMN snapshot_smile TEXT;`);
-  } catch {}
-  try {
-    dbInstance.exec(`ALTER TABLE face_embeddings ADD COLUMN liveness_score REAL DEFAULT 0.985;`);
-  } catch {}
-  try {
-    dbInstance.exec(`
+    localDbInstance.exec(`
       CREATE TABLE IF NOT EXISTS push_subscriptions (
         id TEXT PRIMARY KEY,
         user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
@@ -109,12 +154,14 @@ export function getDb(): DatabaseSync {
         updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
       );
     `);
-    dbInstance.exec(`CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);`);
+    localDbInstance.exec(`CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);`);
   } catch {}
 
   // Safe migration: allow 'cancelled' in leave_requests.overall_status CHECK constraint
   try {
-    const tbl = dbInstance.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='leave_requests'`).get() as { sql?: string } | undefined;
+    const tbl = localDbInstance
+      .prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='leave_requests'`)
+      .get() as { sql?: string } | undefined;
     if (tbl?.sql && !tbl.sql.includes("'cancelled'")) {
       const updatedSql = tbl.sql
         .replace(/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?["`]?leave_requests["`]?/i, 'CREATE TABLE leave_requests_new')
@@ -122,47 +169,74 @@ export function getDb(): DatabaseSync {
           /CHECK\s*\(\s*overall_status\s+IN\s*\(([^)]+)\)\s*\)/i,
           "CHECK(overall_status IN ('pending', 'approved', 'rejected', 'completed_exit', 'returned', 'expired', 'cancelled'))"
         );
-      dbInstance.exec('PRAGMA foreign_keys = OFF;');
-      dbInstance.exec('BEGIN TRANSACTION;');
+      localDbInstance.exec('PRAGMA foreign_keys = OFF;');
+      localDbInstance.exec('BEGIN TRANSACTION;');
       try {
-        dbInstance.exec(updatedSql);
-        dbInstance.exec('INSERT INTO leave_requests_new SELECT * FROM leave_requests;');
-        dbInstance.exec('DROP TABLE leave_requests;');
-        dbInstance.exec('ALTER TABLE leave_requests_new RENAME TO leave_requests;');
-        dbInstance.exec('CREATE INDEX IF NOT EXISTS idx_requests_student ON leave_requests(student_id);');
-        dbInstance.exec('CREATE INDEX IF NOT EXISTS idx_requests_status ON leave_requests(overall_status);');
-        dbInstance.exec('COMMIT;');
+        localDbInstance.exec(updatedSql);
+        localDbInstance.exec('INSERT INTO leave_requests_new SELECT * FROM leave_requests;');
+        localDbInstance.exec('DROP TABLE leave_requests;');
+        localDbInstance.exec('ALTER TABLE leave_requests_new RENAME TO leave_requests;');
+        localDbInstance.exec('CREATE INDEX IF NOT EXISTS idx_requests_student ON leave_requests(student_id);');
+        localDbInstance.exec('CREATE INDEX IF NOT EXISTS idx_requests_status ON leave_requests(overall_status);');
+        localDbInstance.exec('COMMIT;');
       } catch (migErr) {
-        dbInstance.exec('ROLLBACK;');
+        localDbInstance.exec('ROLLBACK;');
         console.error('Migration for cancelled status failed:', migErr);
       } finally {
-        dbInstance.exec('PRAGMA foreign_keys = ON;');
+        localDbInstance.exec('PRAGMA foreign_keys = ON;');
       }
     }
   } catch {}
 
-  return dbInstance;
+  return localDbInstance;
 }
 
-export function query<T = any>(sql: string, ...params: any[]): T[] {
-  const db = getDb();
-  const stmt = db.prepare(sql);
-  const actualParams = Array.isArray(params[0]) && params.length === 1 ? params[0] : params;
-  return stmt.all(...actualParams) as T[];
+function normalizeArgs(params: any[]): InValue[] {
+  const actual = Array.isArray(params[0]) && params.length === 1 ? params[0] : params;
+  return actual.map((v: any) => (v === undefined ? null : v)) as InValue[];
 }
 
-export function queryOne<T = any>(sql: string, ...params: any[]): T | undefined {
+export async function query<T = any>(sql: string, ...params: any[]): Promise<T[]> {
+  const args = normalizeArgs(params);
+  if (isTursoEnabled()) {
+    const client = await ensureTursoInitialized();
+    const rs = await client.execute({ sql, args });
+    return rs.rows.map((r) => ({ ...r })) as T[];
+  }
   const db = getDb();
   const stmt = db.prepare(sql);
-  const actualParams = Array.isArray(params[0]) && params.length === 1 ? params[0] : params;
-  return (stmt.get(...actualParams) as T) || undefined;
+  return stmt.all(...(args as any[])) as T[];
 }
 
-export function execute(sql: string, ...params: any[]): { changes: number; lastInsertRowid: number | bigint } {
+export async function queryOne<T = any>(sql: string, ...params: any[]): Promise<T | undefined> {
+  const args = normalizeArgs(params);
+  if (isTursoEnabled()) {
+    const client = await ensureTursoInitialized();
+    const rs = await client.execute({ sql, args });
+    const row = rs.rows[0];
+    return row ? ({ ...row } as T) : undefined;
+  }
   const db = getDb();
   const stmt = db.prepare(sql);
-  const actualParams = Array.isArray(params[0]) && params.length === 1 ? params[0] : params;
-  const result = stmt.run(...actualParams);
+  return (stmt.get(...(args as any[])) as T) || undefined;
+}
+
+export async function execute(
+  sql: string,
+  ...params: any[]
+): Promise<{ changes: number; lastInsertRowid: number | bigint }> {
+  const args = normalizeArgs(params);
+  if (isTursoEnabled()) {
+    const client = await ensureTursoInitialized();
+    const rs = await client.execute({ sql, args });
+    return {
+      changes: Number(rs.rowsAffected || 0),
+      lastInsertRowid: rs.lastInsertRowid ?? 0,
+    };
+  }
+  const db = getDb();
+  const stmt = db.prepare(sql);
+  const result = stmt.run(...(args as any[]));
   return {
     changes: Number(result.changes),
     lastInsertRowid: result.lastInsertRowid,

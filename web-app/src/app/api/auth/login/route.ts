@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'กรุณากรอกรหัสผ่าน' }, { status: 400 });
     }
 
-    const userRow = queryOne<User & { password_hash?: string }>(`
+    const userRow = await queryOne<User & { password_hash?: string }>(`
       SELECT 
         u.id, u.username, u.password_hash, u.full_name, u.role, u.class_group_id, u.department_id,
         u.phone, u.email, u.avatar_url,
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     if (needsRehash) {
       try {
         const newHash = hashPassword(String(password).trim());
-        execute(`UPDATE users SET password_hash = ? WHERE id = ?`, newHash, userRow.id);
+        await execute(`UPDATE users SET password_hash = ? WHERE id = ?`, newHash, userRow.id);
       } catch (rehashErr) {
         console.warn('Password rehash skipped:', rehashErr);
       }

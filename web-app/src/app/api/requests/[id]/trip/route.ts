@@ -8,7 +8,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const request = queryOne<LeaveRequest>(`
+    const request = await queryOne<LeaveRequest>(`
       SELECT lr.*, u.full_name as student_name, u.username as student_code, u.avatar_url, cg.group_code, cs.course_name
       FROM leave_requests lr
       JOIN users u ON lr.student_id = u.id
@@ -22,7 +22,7 @@ export async function GET(
     }
 
     // Retrieve latest GPS location if available
-    const latestLoc = queryOne<{ lat: number; lng: number; recorded_at: string; speed: number; heading: number }>(`
+    const latestLoc = await queryOne<{ lat: number; lng: number; recorded_at: string; speed: number; heading: number }>(`
       SELECT lat, lng, recorded_at, speed, heading
       FROM live_locations
       WHERE request_id = ?
@@ -61,7 +61,7 @@ export async function POST(
       photo_url,
     } = body;
 
-    const request = queryOne<LeaveRequest>(`SELECT * FROM leave_requests WHERE id = ?`, id);
+    const request = await queryOne<LeaveRequest>(`SELECT * FROM leave_requests WHERE id = ?`, id);
     if (!request) {
       return NextResponse.json({ success: false, error: 'ไม่พบข้อมูลคำร้อง' }, { status: 404 });
     }
@@ -70,12 +70,12 @@ export async function POST(
 
     // Save GPS ping if coords provided
     if (lat && lng) {
-      execute(`
+      await execute(`
         INSERT INTO live_locations (id, request_id, student_id, lat, lng, speed, heading, recorded_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       `, `loc-${Date.now()}`, request.id, request.student_id, lat, lng, speed || 0, heading || 0, nowStr);
 
-      execute(`
+      await execute(`
         UPDATE leave_requests
         SET current_lat = ?, current_lng = ?, updated_at = ?
         WHERE id = ?
@@ -84,7 +84,7 @@ export async function POST(
 
     if (action === 'arrive_dest') {
       // Reached destination
-      execute(`
+      await execute(`
         UPDATE leave_requests
         SET trip_stage = 'at_dest',
             dest_arrived_at = ?,
@@ -98,7 +98,7 @@ export async function POST(
       `, nowStr, lat || request.destination_lat, lng || request.destination_lng, nowStr, photo_url || null, nowStr, request.id);
     } else if (action === 'start_return') {
       // Returning to college
-      execute(`
+      await execute(`
         UPDATE leave_requests
         SET trip_stage = 'heading_back',
             updated_at = ?
@@ -106,7 +106,7 @@ export async function POST(
       `, nowStr, request.id);
     } else if (action === 'arrive_college') {
       // Reached college (Round Trip complete)
-      execute(`
+      await execute(`
         UPDATE leave_requests
         SET trip_stage = 'completed',
             overall_status = 'returned',
@@ -117,7 +117,7 @@ export async function POST(
       `, nowStr, photo_url || null, nowStr, request.id);
     } else if (action === 'complete_trip') {
       // One-way Trip complete (e.g. reached home)
-      execute(`
+      await execute(`
         UPDATE leave_requests
         SET trip_stage = 'completed',
             overall_status = 'completed_exit',
@@ -132,7 +132,7 @@ export async function POST(
       `, nowStr, lat || request.destination_lat, lng || request.destination_lng, nowStr, photo_url || null, nowStr, request.id);
     }
 
-    const updated = queryOne<LeaveRequest>(`
+    const updated = await queryOne<LeaveRequest>(`
       SELECT lr.*, u.full_name as student_name, u.username as student_code, u.avatar_url, cg.group_code, cs.course_name
       FROM leave_requests lr
       JOIN users u ON lr.student_id = u.id

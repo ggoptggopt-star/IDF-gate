@@ -49,8 +49,8 @@ export interface StudentGroupInfo {
   advisor_teacher_id: string | null;
 }
 
-export function getStudentGroupInfo(studentId: string): StudentGroupInfo {
-  const row = queryOne<{
+export async function getStudentGroupInfo(studentId: string): Promise<StudentGroupInfo> {
+  const row = await queryOne<{
     class_group_id: string | null;
     group_code: string | null;
     level: string | null;
@@ -74,9 +74,9 @@ export function getStudentGroupInfo(studentId: string): StudentGroupInfo {
 /**
  * Strictly fetch courses for a single class_group_id (never cross-leaks other groups).
  */
-export function getCoursesForClassGroup(classGroupId: string | null | undefined): CourseSchedule[] {
+export async function getCoursesForClassGroup(classGroupId: string | null | undefined): Promise<CourseSchedule[]> {
   if (!classGroupId) return [];
-  return query<CourseSchedule>(
+  return await query<CourseSchedule>(
     `SELECT cs.*, u.full_name as teacher_name
      FROM courses_schedule cs
      LEFT JOIN users u ON cs.teacher_id = u.id
@@ -91,16 +91,16 @@ export function getCoursesForClassGroup(classGroupId: string | null | undefined)
  * Strict overlap (leaveStart < courseEnd && leaveEnd > courseStart) so
  * lunch break 12:00-13:00 does NOT falsely clash with 08:00-12:00 or 13:00-17:00.
  */
-export function findOverlappingCourse(
+export async function findOverlappingCourse(
   classGroupId: string | null | undefined,
   leaveDate?: string | null,
   startTime?: string | null,
   endTime?: string | null
-): CourseSchedule | null {
+): Promise<CourseSchedule | null> {
   if (!classGroupId) return null;
 
   const dow = getDayOfWeekBangkok(leaveDate);
-  const dayCourses = query<CourseSchedule>(
+  const dayCourses = await query<CourseSchedule>(
     `SELECT cs.*, u.full_name as teacher_name
      FROM courses_schedule cs
      LEFT JOIN users u ON cs.teacher_id = u.id
@@ -155,12 +155,12 @@ export interface ApprovalRoutingResult {
  * - Returns into a teacher-led class (e.g., 12:00-14:00 or "ไม่กลับ" when afternoon has a teacher) -> Step 1 Subject Teacher first
  * - Self-study or free period (no teacher-led class overlapping) -> auto-skip Step 1 directly to Advisor
  */
-export function resolveApprovalRouting(
+export async function resolveApprovalRouting(
   classGroupId: string | null | undefined,
   leaveDate?: string | null,
   startTime?: string | null,
   endTime?: string | null
-): ApprovalRoutingResult {
+): Promise<ApprovalRoutingResult> {
   const leaveStart = parseTimeToMinutes(startTime);
   const parsedEnd = parseTimeToMinutes(endTime);
   const isLunchBreakOnly =
@@ -178,7 +178,7 @@ export function resolveApprovalRouting(
     };
   }
 
-  const matchedCourse = findOverlappingCourse(classGroupId, leaveDate, startTime, endTime);
+  const matchedCourse = await findOverlappingCourse(classGroupId, leaveDate, startTime, endTime);
   if (matchedCourse && matchedCourse.teacher_id) {
     const teacherClean = matchedCourse.teacher_name
       ? matchedCourse.teacher_name.replace(/\s*\(.*?\)\s*/g, '').trim()

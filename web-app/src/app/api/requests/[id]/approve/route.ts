@@ -16,7 +16,7 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'กรุณาระบุ action เป็น approve หรือ reject' }, { status: 400 });
     }
 
-    const request = queryOne<LeaveRequest>(`SELECT * FROM leave_requests WHERE id = ?`, id);
+    const request = await queryOne<LeaveRequest>(`SELECT * FROM leave_requests WHERE id = ?`, id);
     if (!request) {
       return NextResponse.json({ success: false, error: 'ไม่พบคำร้องขออนุญาต' }, { status: 404 });
     }
@@ -37,12 +37,12 @@ export async function POST(
     };
     const expectedApproverId = assignedApproverByStep[currentStep];
     const approverUser = approver_id
-      ? queryOne<{ id: string; role: string }>(`SELECT id, role FROM users WHERE id = ?`, approver_id)
+      ? await queryOne<{ id: string; role: string }>(`SELECT id, role FROM users WHERE id = ?`, approver_id)
       : null;
     const isAdminUser = approver_role === 'admin' || approverUser?.role === 'admin';
 
     if (!isAdminUser && !demo_override && expectedApproverId && approver_id !== expectedApproverId) {
-      const expectedUser = queryOne<{ full_name: string }>(`SELECT full_name FROM users WHERE id = ?`, expectedApproverId);
+      const expectedUser = await queryOne<{ full_name: string }>(`SELECT full_name FROM users WHERE id = ?`, expectedApproverId);
       const expectedName = expectedUser?.full_name || 'ผู้รับผิดชอบในขั้นนี้';
       return NextResponse.json(
         {
@@ -63,7 +63,7 @@ export async function POST(
         currentStep === 1 ? 'teacher_id' : currentStep === 2 ? 'advisor_id' : currentStep === 3 ? 'dept_head_id' : currentStep === 4 ? 'discipline_id' : 'deputy_id'
       }`;
 
-      execute(`
+      await execute(`
         UPDATE leave_requests
         SET 
           overall_status = 'rejected',
@@ -75,7 +75,7 @@ export async function POST(
         WHERE id = ?
       `, remark || 'ไม่อนุญาต', nowStr, approver_id || null, nowStr, id);
 
-      const updated = queryOne(`
+      const updated = await queryOne(`
         SELECT 
           lr.*,
           u.full_name as student_name,
@@ -121,7 +121,7 @@ export async function POST(
     if (currentStep < 5) {
       // Advance to next step
       const nextStep = currentStep + 1;
-      execute(`
+      await execute(`
         UPDATE leave_requests
         SET 
           current_step = ?,
@@ -159,7 +159,7 @@ export async function POST(
       }).catch(() => {});
     } else {
       // Step 5 (Deputy Director) -> Final Sign-off & sync to gate!
-      execute(`
+      await execute(`
         UPDATE leave_requests
         SET 
           current_step = 6,
@@ -190,7 +190,7 @@ export async function POST(
       }).catch(() => {});
     }
 
-    const updated = queryOne(`
+    const updated = await queryOne(`
       SELECT 
         lr.*,
         u.full_name as student_name,

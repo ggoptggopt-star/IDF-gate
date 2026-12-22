@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'กรุณาระบุ student_id' }, { status: 400 });
     }
 
-    const student = queryOne<any>(
+    const student = await queryOne<any>(
       `SELECT u.*, cg.advisor_teacher_id, d.head_teacher_id
        FROM users u
        LEFT JOIN class_groups cg ON u.class_group_id = cg.id
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Check if there is already an active (unfinished) test pass for this student
-    const activeTest = queryOne<LeaveRequest>(
+    const activeTest = await queryOne<LeaveRequest>(
       `SELECT * FROM leave_requests
        WHERE student_id = ?
          AND id LIKE 'req-test-%'
@@ -53,19 +53,19 @@ export async function POST(req: NextRequest) {
     }
 
     // Clean up any previously finished/cancelled test passes for this student before creating a fresh one
-    const oldTests = query<{ id: string }>(
+    const oldTests = await query<{ id: string }>(
       `SELECT id FROM leave_requests WHERE student_id = ? AND id LIKE 'req-test-%'`,
       studentId
     );
     for (const old of oldTests) {
-      execute(`DELETE FROM gate_exit_logs WHERE request_id = ?`, old.id);
-      execute(`DELETE FROM live_locations WHERE request_id = ?`, old.id);
-      execute(`DELETE FROM leave_requests WHERE id = ?`, old.id);
+      await execute(`DELETE FROM gate_exit_logs WHERE request_id = ?`, old.id);
+      await execute(`DELETE FROM live_locations WHERE request_id = ?`, old.id);
+      await execute(`DELETE FROM leave_requests WHERE id = ?`, old.id);
     }
 
     const { todayBkk } = getBangkokNow();
 
-    const maxRow = queryOne<{ max_seq: number | null }>(
+    const maxRow = await queryOne<{ max_seq: number | null }>(
       `SELECT MAX(CAST(SUBSTR(request_code, INSTR(request_code, '-2569-') + 6) AS INTEGER)) as max_seq
        FROM leave_requests WHERE request_code LIKE '#GP-2569-%'`
     );
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     const step2AdvisorId = student.advisor_teacher_id || 'user-t-atthamed';
     const step3DeptHeadId = student.head_teacher_id || 'user-head-pattana';
 
-    execute(
+    await execute(
       `INSERT INTO leave_requests (
         id, request_code, student_id, course_id, category, reason,
         destination_name, destination_lat, destination_lng, attachment_path,
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
       step3DeptHeadId
     );
 
-    const created = queryOne<LeaveRequest>(
+    const created = await queryOne<LeaveRequest>(
       `SELECT lr.*,
         u.full_name as student_name, u.username as student_code, cg.group_code, cs.course_name,
         u1.full_name as step1_approver_name,
@@ -155,15 +155,15 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'กรุณาระบุ student_id' }, { status: 400 });
     }
 
-    const testRows = query<{ id: string }>(
+    const testRows = await query<{ id: string }>(
       `SELECT id FROM leave_requests WHERE student_id = ? AND id LIKE 'req-test-%'`,
       studentId
     );
 
     for (const row of testRows) {
-      execute(`DELETE FROM gate_exit_logs WHERE request_id = ?`, row.id);
-      execute(`DELETE FROM live_locations WHERE request_id = ?`, row.id);
-      execute(`DELETE FROM leave_requests WHERE id = ?`, row.id);
+      await execute(`DELETE FROM gate_exit_logs WHERE request_id = ?`, row.id);
+      await execute(`DELETE FROM live_locations WHERE request_id = ?`, row.id);
+      await execute(`DELETE FROM leave_requests WHERE id = ?`, row.id);
     }
 
     return NextResponse.json({

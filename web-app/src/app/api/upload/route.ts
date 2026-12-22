@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { put } from '@vercel/blob';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -42,16 +43,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'attachments');
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
     const safeBase = path.basename(file.name, ext).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60) || 'file';
     const safeName = `${Date.now()}-${safeBase}${ext}`;
+
+    // Cloud mode (Vercel Blob): persistent public HTTPS URL
+    if (process.env.BLOB_READ_WRITE_TOKEN) {
+      const blob = await put(`uploads/attachments/${safeName}`, buffer, {
+        access: 'public',
+        contentType: file.type || (ext === '.pdf' ? 'application/pdf' : 'image/webp'),
+      });
+      return NextResponse.json({ success: true, url: blob.url, fileUrl: blob.url });
+    }
+
+    // Local mode: save to public/uploads/attachments
+    const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'attachments');
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
     const filePath = path.join(uploadDir, safeName);
     fs.writeFileSync(filePath, buffer);
 

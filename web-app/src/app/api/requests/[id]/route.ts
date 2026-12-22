@@ -8,10 +8,10 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    expireOutdatedRequests();
+    await expireOutdatedRequests();
     const { id } = await params;
 
-    const request = queryOne<LeaveRequest>(
+    const request = await queryOne<LeaveRequest>(
       `SELECT 
         lr.*,
         u.full_name as student_name,
@@ -46,7 +46,7 @@ export async function GET(
       );
     }
 
-    const gateLogs = query<GateExitLog>(
+    const gateLogs = await query<GateExitLog>(
       `SELECT * FROM gate_exit_logs WHERE request_id = ? ORDER BY gate_opened_at ASC`,
       id
     );

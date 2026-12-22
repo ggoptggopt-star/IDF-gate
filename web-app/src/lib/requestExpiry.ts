@@ -113,14 +113,14 @@ interface CandidateRequest {
  * Auto-expire outdated pending/approved requests (past leave_date or past allowed_end_time today)
  * and notify students who exited and exceeded allowed_end_time (with a 30-minute return grace period).
  */
-export function expireOutdatedRequests(): { expiredCount: number; lateNotifiedCount: number } {
+export async function expireOutdatedRequests(): Promise<{ expiredCount: number; lateNotifiedCount: number }> {
   let expiredCount = 0;
   let lateNotifiedCount = 0;
 
   try {
     const { todayBkk, nowMinutes, nowSql } = getBangkokNow();
 
-    const rows = query<CandidateRequest>(`
+    const rows = await query<CandidateRequest>(`
       SELECT id, request_code, student_id, leave_date, allowed_end_time, overall_status, is_return_required, late_notified_at
       FROM leave_requests
       WHERE overall_status IN ('pending', 'approved', 'completed_exit')
@@ -136,7 +136,7 @@ export function expireOutdatedRequests(): { expiredCount: number; lateNotifiedCo
         );
 
         if (isPastDate || isPastTimeToday) {
-          execute(
+          await execute(
             `UPDATE leave_requests SET overall_status = 'expired', updated_at = ? WHERE id = ?`,
             nowSql,
             row.id
@@ -170,7 +170,7 @@ export function expireOutdatedRequests(): { expiredCount: number; lateNotifiedCo
         );
 
         if (isPastReturnTime && !row.late_notified_at) {
-          execute(
+          await execute(
             `UPDATE leave_requests SET late_notified_at = ?, updated_at = ? WHERE id = ?`,
             nowSql,
             nowSql,

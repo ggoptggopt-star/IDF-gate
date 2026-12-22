@@ -16,7 +16,7 @@ export async function POST(
       // Allow empty body
     }
 
-    const request = queryOne<LeaveRequest>(`SELECT * FROM leave_requests WHERE id = ?`, id);
+    const request = await queryOne<LeaveRequest>(`SELECT * FROM leave_requests WHERE id = ?`, id);
     if (!request) {
       return NextResponse.json({ success: false, error: 'ไม่พบคำร้องขออนุญาตในระบบ' }, { status: 404 });
     }
@@ -45,7 +45,7 @@ export async function POST(
 
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
-    execute(
+    await execute(
       `UPDATE leave_requests
        SET overall_status = 'cancelled',
            updated_at = ?
@@ -54,7 +54,7 @@ export async function POST(
       id
     );
 
-    const updated = queryOne<LeaveRequest>(
+    const updated = await queryOne<LeaveRequest>(
       `SELECT 
         lr.*,
         u.full_name as student_name,

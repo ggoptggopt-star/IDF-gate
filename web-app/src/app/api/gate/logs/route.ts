@@ -4,7 +4,7 @@ import { GateExitLog } from '@/types';
 
 export async function GET() {
   try {
-    const logs = query<GateExitLog>(`
+    const logs = await query<GateExitLog>(`
       SELECT 
         gel.*,
         u.full_name as student_name,
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     const newId = `log-manual-${Date.now()}`;
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
-    execute(`
+    await execute(`
       INSERT INTO gate_exit_logs (
         id, request_id, student_id, direction, gps_lat, gps_lng, similarity_score, trigger_type, triggered_by_guard_id, gate_opened_at
       ) VALUES (

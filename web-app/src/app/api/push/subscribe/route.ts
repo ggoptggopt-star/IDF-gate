@@ -17,11 +17,11 @@ export async function POST(req: NextRequest) {
     const { p256dh, auth } = keys;
     const userAgent = req.headers.get('user-agent') || 'Unknown';
 
-    const existing = queryOne(`SELECT id FROM push_subscriptions WHERE endpoint = ?`, endpoint);
+    const existing = await queryOne(`SELECT id FROM push_subscriptions WHERE endpoint = ?`, endpoint);
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
     if (existing) {
-      execute(
+      await execute(
         `UPDATE push_subscriptions SET user_id = ?, p256dh = ?, auth = ?, user_agent = ?, updated_at = ? WHERE endpoint = ?`,
         user_id,
         p256dh,
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
       );
     } else {
       const id = `push-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-      execute(
+      await execute(
         `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         user_id,

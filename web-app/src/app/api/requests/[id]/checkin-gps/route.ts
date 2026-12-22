@@ -28,7 +28,7 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'กรุณาระบุพิกัด GPS (lat, lng)' }, { status: 400 });
     }
 
-    const request = queryOne(`SELECT * FROM leave_requests WHERE id = ?`, id);
+    const request = await queryOne(`SELECT * FROM leave_requests WHERE id = ?`, id);
     if (!request) {
       return NextResponse.json({ success: false, error: 'ไม่พบใบคำร้องขออนุญาต' }, { status: 404 });
     }
@@ -43,7 +43,7 @@ export async function POST(
     const isVerified = distanceMeters <= 300 ? 1 : 0;
     const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
 
-    execute(`
+    await execute(`
       UPDATE leave_requests
       SET 
         checkin_lat = ?,

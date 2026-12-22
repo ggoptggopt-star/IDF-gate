@@ -46,7 +46,7 @@ export async function sendPushToUsers(userIds: string[], payload: PushPayload): 
   if (!userIds || userIds.length === 0) return { success: 0, failed: 0 };
 
   const placeholders = userIds.map(() => '?').join(',');
-  const subscriptions = query<StoredSubscription>(
+  const subscriptions = await query<StoredSubscription>(
     `SELECT * FROM push_subscriptions WHERE user_id IN (${placeholders})`,
     ...userIds
   );
@@ -84,7 +84,7 @@ export async function sendPushToUsers(userIds: string[], payload: PushPayload): 
       // If subscription has expired or unsubscribed (HTTP 410 or 404), clean up from DB
       if (err.statusCode === 410 || err.statusCode === 404) {
         try {
-          execute(`DELETE FROM push_subscriptions WHERE endpoint = ?`, sub.endpoint);
+          await execute(`DELETE FROM push_subscriptions WHERE endpoint = ?`, sub.endpoint);
         } catch {}
       } else {
         console.warn(`Web push delivery error for user ${sub.user_id}:`, err.message);
@@ -99,7 +99,7 @@ export async function sendPushToUsers(userIds: string[], payload: PushPayload): 
  * Broadcast background push notification to all subscribers
  */
 export async function broadcastPush(payload: PushPayload): Promise<{ success: number; failed: number }> {
-  const subscriptions = query<StoredSubscription>(`SELECT * FROM push_subscriptions`);
+  const subscriptions = await query<StoredSubscription>(`SELECT * FROM push_subscriptions`);
   if (!subscriptions || subscriptions.length === 0) {
     return { success: 0, failed: 0 };
   }
@@ -122,7 +122,7 @@ export async function broadcastPush(payload: PushPayload): Promise<{ success: nu
       failedCount++;
       if (err.statusCode === 410 || err.statusCode === 404) {
         try {
-          execute(`DELETE FROM push_subscriptions WHERE endpoint = ?`, sub.endpoint);
+          await execute(`DELETE FROM push_subscriptions WHERE endpoint = ?`, sub.endpoint);
         } catch {}
       }
     }

@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
         ? avatar_url.trim()
         : null;
 
-    const existing = queryOne<{ id: string }>(`SELECT id FROM users WHERE id = ?`, user_id);
+    const existing = await queryOne<{ id: string }>(`SELECT id FROM users WHERE id = ?`, user_id);
     if (!existing) {
       return NextResponse.json(
         { success: false, error: 'ไม่พบบัญชีผู้ใช้งาน' },
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    execute(`UPDATE users SET avatar_url = ? WHERE id = ?`, cleanUrl, user_id);
+    await execute(`UPDATE users SET avatar_url = ? WHERE id = ?`, cleanUrl, user_id);
 
     return NextResponse.json({
       success: true,

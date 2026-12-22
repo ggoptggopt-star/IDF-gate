@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     const auth = requireRoles(req, ['admin', 'guard']);
     if (auth.error) return auth.error;
 
-    expireOutdatedRequests();
+    await expireOutdatedRequests();
     const body = await req.json();
     const {
       descriptor,
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const enrolledRows = query<{ user_id: string; embedding_vector: string }>(`
+    const enrolledRows = await query<{ user_id: string; embedding_vector: string }>(`
       SELECT fe.user_id, fe.embedding_vector
       FROM face_embeddings fe
       JOIN users u ON fe.user_id = u.id
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
     const resolvedGuardId = guard_id || auth.session.id;
 
     // Lookup student
-    const student = queryOne(`
+    const student = await queryOne(`
       SELECT u.*, cg.group_code
       FROM users u
       LEFT JOIN class_groups cg ON u.class_group_id = cg.id
@@ -126,7 +126,7 @@ export async function POST(req: NextRequest) {
     // Prioritize active gate-ready requests (approved + synced_to_gate, or completed_exit waiting for return)
     // so cancelled/expired/older requests never shadow an active pass!
     const request =
-      queryOne<LeaveRequest>(
+      await queryOne<LeaveRequest>(
         `SELECT * FROM leave_requests
          WHERE student_id = ?
            AND (
@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
          LIMIT 1`,
         targetStudentId
       ) ||
-      queryOne<LeaveRequest>(
+      await queryOne<LeaveRequest>(
         `SELECT * FROM leave_requests
          WHERE student_id = ?
          ORDER BY updated_at DESC, created_at DESC
@@ -260,7 +260,7 @@ export async function POST(req: NextRequest) {
     const nextStatus = resolvedDirection === 'exit' ? 'completed_exit' : 'returned';
     const nextTripStage = resolvedDirection === 'exit' ? 'heading_to_dest' : 'completed';
 
-    execute(`
+    await execute(`
       UPDATE leave_requests
       SET overall_status = ?,
           trip_stage = ?,
@@ -270,7 +270,7 @@ export async function POST(req: NextRequest) {
     `, nextStatus, nextTripStage, resolvedDirection, nowStr, nowStr, request.id);
 
     // Insert log
-    execute(`
+    await execute(`
       INSERT INTO gate_exit_logs (
         id, request_id, student_id, direction, gps_lat, gps_lng, similarity_score, trigger_type, triggered_by_guard_id, gate_opened_at
       ) VALUES (

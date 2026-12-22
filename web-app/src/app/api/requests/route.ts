@@ -7,7 +7,7 @@ import { resolveApprovalRouting } from '@/lib/scheduleHelper';
 
 export async function GET(req: NextRequest) {
   try {
-    expireOutdatedRequests();
+    await expireOutdatedRequests();
     const { searchParams } = new URL(req.url);
     const studentId = searchParams.get('student_id');
     const status = searchParams.get('status');
@@ -49,7 +49,7 @@ export async function GET(req: NextRequest) {
 
     sql += ' ORDER BY lr.created_at DESC';
 
-    const requests = query<LeaveRequest>(sql, ...params);
+    const requests = await query<LeaveRequest>(sql, ...params);
     return NextResponse.json({ success: true, requests });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Lookup student and class group
-    const student = queryOne(`
+    const student = await queryOne(`
       SELECT u.*, cg.advisor_teacher_id, d.head_teacher_id
       FROM users u
       LEFT JOIN class_groups cg ON u.class_group_id = cg.id
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Expire outdated requests, enforce cutoff (16:30 น.) & block past dates/times, then enforce max 1 active request per leave_date
-    expireOutdatedRequests();
+    await expireOutdatedRequests();
     const targetDateStr = leave_date || getBangkokNow().todayBkk;
     const timeCheck = validateLeaveDateTime(
       targetDateStr,
@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const existingSameDay = queryOne<LeaveRequest>(
+    const existingSameDay = await queryOne<LeaveRequest>(
       `SELECT id, request_code, overall_status, current_step
        FROM leave_requests
        WHERE student_id = ?
@@ -131,7 +131,7 @@ export async function POST(req: NextRequest) {
     let step1TeacherId: string | null = null;
     let autoSkipReason: string | null = null;
     if (course_id) {
-      const course = queryOne(
+      const course = await queryOne(
         `SELECT id, teacher_id FROM courses_schedule WHERE id = ? AND class_group_id = ?`,
         course_id,
         student.class_group_id
@@ -142,7 +142,7 @@ export async function POST(req: NextRequest) {
       }
     }
     if (!validCourseId) {
-      const routing = resolveApprovalRouting(
+      const routing = await resolveApprovalRouting(
         student.class_group_id,
         leave_date,
         allowed_start_time,
@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
     const step5DeputyId = 'user-deputy-chaiyot';
 
     // Generate strictly unique next request code e.g. #GP-2569-121
-    const maxRow = queryOne<{ max_seq: number | null }>(
+    const maxRow = await queryOne<{ max_seq: number | null }>(
       `SELECT MAX(CAST(SUBSTR(request_code, INSTR(request_code, '-2569-') + 6) AS INTEGER)) as max_seq FROM leave_requests WHERE request_code LIKE '#GP-2569-%'`
     );
     const nextSeq = Math.max(100, Number(maxRow?.max_seq || 0)) + 1;
@@ -186,7 +186,7 @@ export async function POST(req: NextRequest) {
     const step1Remark = skipStep1 ? (autoSkipReason || 'ไม่มีคาบเรียนที่มีครูผู้สอน (ข้ามขั้นที่ 1 อัตโนมัติ)') : null;
     const step1ActedAt = skipStep1 ? nowSql : null;
 
-    execute(`
+    await execute(`
       INSERT INTO leave_requests (
         id, request_code, student_id, course_id, category, reason, destination_name, destination_lat, destination_lng, attachment_path,
         leave_date, allowed_start_time, allowed_end_time, current_step, overall_status,
@@ -209,7 +209,7 @@ export async function POST(req: NextRequest) {
       isReturnRequired
     );
 
-    const created = queryOne(`
+    const created = await queryOne(`
       SELECT 
         lr.*,
         u.full_name as student_name,
