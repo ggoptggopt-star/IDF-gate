@@ -2543,7 +2543,7 @@ function ChatContent() {
   };
 
   return (
-    <div className="flex flex-col h-screen bg-[#F4F7FB] relative">
+    <div className="fixed inset-x-0 top-0 bottom-16 md:bottom-[4.5rem] w-full max-w-md md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto flex flex-col bg-[#F4F7FB] z-20 overflow-hidden">
       {/* Lightbox Image Preview Modal */}
       {previewModalUrl && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
@@ -2570,7 +2570,7 @@ function ChatContent() {
       )}
 
       {/* Top Header */}
-      <header className="px-4 py-3 bg-[#03152B] text-white sticky top-0 z-30 shadow-sm">
+      <header className="px-4 py-3 bg-[#03152B] text-white shrink-0 z-30 shadow-sm">
         <div className="w-full max-w-4xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Link
@@ -2633,7 +2633,7 @@ function ChatContent() {
       )}
 
       {/* Messages Scroll Area */}
-      <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto p-4 space-y-4 no-scrollbar">
+      <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 no-scrollbar">
         <div className="w-full max-w-4xl mx-auto space-y-4">
         {(() => {
           const cleaned = cleanLegacyMsgs(messages);
@@ -3299,7 +3299,7 @@ function ChatContent() {
 
       {/* Floating Jump-to-Bottom Button */}
       {showScrollBottomBtn && (
-        <div className="sticky bottom-20 z-30 flex justify-center pointer-events-none mb-2">
+        <div className="absolute bottom-28 inset-x-0 z-30 flex justify-center pointer-events-none">
           <button
             type="button"
             onClick={() => scrollToBottom(true)}
@@ -3312,7 +3312,7 @@ function ChatContent() {
       )}
 
       {/* Bottom Input Field Bar + Compact Student Test-Pass Controls */}
-      <div className="px-3 pt-2 pb-3 bg-white border-t border-slate-200/80 sticky bottom-16 z-30">
+      <div className="px-3 pt-2 pb-2.5 bg-white border-t border-slate-200/80 shrink-0 z-30">
         <div className="w-full max-w-4xl mx-auto space-y-2">
           {!isApprover && !isGuard && (
             <div className="flex items-center gap-1.5 w-full min-w-0">
