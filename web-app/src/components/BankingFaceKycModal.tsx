@@ -763,19 +763,6 @@ export default function BankingFaceKycModal({
                 : gestureVerifiedText || currentStep?.subText || 'จัดใบหน้าให้อยู่ในกรอบ'}
             </p>
           </div>
-
-          {/* Subtle Manual Capture Fallback (only shown when face is aligned or AI fallback) */}
-          {(aiEngineStatus === 'fallback' || (aiEngineStatus === 'ready' && isFaceDetected && isFaceAligned)) && !cameraError && (
-            <button
-              type="button"
-              onClick={() => advanceStep()}
-              disabled={submitting}
-              className="px-6 py-2.5 rounded-full bg-[#0066CC] hover:bg-[#0055AA] active:scale-95 text-white text-xs font-bold shadow-sm flex items-center gap-2 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <Camera className="w-4 h-4" />
-              <span>ถ่ายภาพท่านี้</span>
-            </button>
-          )}
         </div>
       ) : (
         /* Clean White Completion Screen */
