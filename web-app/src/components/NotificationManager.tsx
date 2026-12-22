@@ -22,7 +22,7 @@ interface InAppAlert {
 export default function NotificationManager() {
   const { user } = useAuth();
   const [permission, setPermission] = useState<NotificationPermission>('default');
-  const [bannerDismissed, setBannerDismissed] = useState<boolean>(false);
+  const [showNotifModal, setShowNotifModal] = useState<boolean>(false);
   const [activeAlert, setActiveAlert] = useState<InAppAlert | null>(null);
 
   // Keep track of notified request events so we never duplicate alerts
@@ -31,9 +31,9 @@ export default function NotificationManager() {
   const initialLoadDoneRef = useRef<boolean>(false);
   const [isIosBrowser, setIsIosBrowser] = useState<boolean>(false);
 
-  // Sync push subscription with backend whenever user is logged in and permission is granted
+  // Sync push subscription & show 1-time notification popup (just like PDPA)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !user?.id) return;
 
     // Detect iOS Safari running outside of PWA standalone mode
     const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
@@ -42,10 +42,29 @@ export default function NotificationManager() {
       setIsIosBrowser(true);
     }
 
-    if (user?.id && 'Notification' in window && Notification.permission === 'granted') {
+    const notifSupported = 'Notification' in window;
+    const currentPerm: NotificationPermission = notifSupported ? Notification.permission : 'denied';
+    setPermission(currentPerm);
+
+    if (currentPerm === 'granted') {
       subscribeToPushNotifications(user.id);
+      setShowNotifModal(false);
+      return;
     }
-  }, [user?.id]);
+
+    // Wait for PDPA consent first for students so two popups never stack at once
+    const pdpaDone =
+      user.role !== 'student' ||
+      Boolean(user.pdpa_consented) ||
+      Boolean(localStorage.getItem(`pdpa_granted_${user.id}`));
+    const alreadyPrompted = localStorage.getItem(`sgp_notif_prompted_${user.id}`) === 'true';
+
+    if (pdpaDone && !alreadyPrompted && currentPerm === 'default') {
+      setShowNotifModal(true);
+    } else {
+      setShowNotifModal(false);
+    }
+  }, [user]);
 
   // 1. Register Service Worker on mount
   useEffect(() => {
@@ -268,8 +287,12 @@ export default function NotificationManager() {
     };
   }, [user]);
 
-  // Handle granting permission & subscribing to Background Push
+  // Handle granting permission & subscribing to Background Push (1-time popup)
   const handleEnableNotifications = async () => {
+    if (typeof window !== 'undefined' && user?.id) {
+      localStorage.setItem(`sgp_notif_prompted_${user.id}`, 'true');
+    }
+    setShowNotifModal(false);
     const res = await requestNotificationPermission();
     setPermission(res);
     if (res === 'granted') {
@@ -283,6 +306,13 @@ export default function NotificationManager() {
         tag: 'test-welcome',
       });
     }
+  };
+
+  const handleDismissNotifModal = () => {
+    if (typeof window !== 'undefined' && user?.id) {
+      localStorage.setItem(`sgp_notif_prompted_${user.id}`, 'true');
+    }
+    setShowNotifModal(false);
   };
 
   // Test Notification Trigger
@@ -358,38 +388,43 @@ export default function NotificationManager() {
         </div>
       )}
 
-      {/* 2. Top Permission Request Banner (if notifications not yet allowed) */}
-      {permission !== 'granted' && !bannerDismissed && (
-        <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white text-xs px-3 py-2 flex items-center justify-between gap-2 shadow-md z-40 border-b border-blue-500/30">
-          <div className="flex items-center gap-2">
-            <Bell className="w-4 h-4 text-amber-300 shrink-0 animate-pulse" />
-            <span className="font-medium">
-              เปิดแจ้งเตือนบนมือถือ เพื่อรับข้อความเด้งเมื่อมีคำร้องใหม่
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              onClick={handleEnableNotifications}
-              className="bg-amber-400 hover:bg-amber-300 text-slate-900 font-bold px-2.5 py-1 rounded text-[11px] transition-all shadow-sm"
-            >
-              เปิดใช้งาน
-            </button>
-            <button
-              onClick={() => setBannerDismissed(true)}
-              className="text-white/70 hover:text-white p-1"
-              title="ปิดชั่วคราว"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
+      {/* 2. One-Time Notification Permission Popup Modal (like PDPA) */}
+      {showNotifModal && permission !== 'granted' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-xs w-full p-6 shadow-2xl text-center space-y-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-50 border border-blue-200 flex items-center justify-center text-[#0066CC]">
+              <Bell className="w-7 h-7" />
+            </div>
 
-      {/* 2.1 iOS Safari PWA Guidance */}
-      {isIosBrowser && !bannerDismissed && (
-        <div className="bg-slate-900 text-amber-200 text-[11px] px-3 py-1.5 flex items-center justify-between border-b border-amber-500/30">
-          <span>🍎 <strong>ผู้ใช้ iPhone:</strong> แตะปุ่มแชร์ด้านล่าง แล้วเลือก <strong>&quot;เพิ่มไปยังหน้าจอโฮม&quot;</strong> เพื่อรับแจ้งเตือนตอนล็อกหน้าจอ</span>
-          <button onClick={() => setBannerDismissed(true)} className="text-slate-400 hover:text-white ml-2 p-1">✕</button>
+            <div className="space-y-1.5">
+              <h3 className="font-bold text-base text-slate-900">เปิดรับการแจ้งเตือนบนมือถือ</h3>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                เพื่อรับข้อความแจ้งเตือนทันทีเมื่อคำร้องได้รับการอนุมัติ ผ่านประตูไม้กั้น หรือมีคำร้องใหม่เข้ามา
+              </p>
+              {isIosBrowser && (
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-2 mt-2">
+                  🍎 ผู้ใช้ iPhone: แตะปุ่มแชร์แล้วเลือก &quot;เพิ่มไปยังหน้าจอโฮม&quot; เพื่อรับแจ้งเตือนตอนล็อกหน้าจอ
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleEnableNotifications}
+                className="w-full py-2.5 bg-[#0066CC] hover:bg-[#0055B3] text-white font-bold text-xs rounded-xl shadow-sm transition-colors cursor-pointer"
+              >
+                เปิดใช้งานแจ้งเตือน
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissNotifModal}
+                className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+              >
+                ไว้ทีหลัง
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </>
