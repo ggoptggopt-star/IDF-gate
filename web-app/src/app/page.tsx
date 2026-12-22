@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { LeaveRequest, CourseSchedule } from '@/types';
 import ApproverDashboard from '@/components/ApproverDashboard';
+import UserAvatar from '@/components/UserAvatar';
 import {
   ScanFace,
   ShieldCheck,
@@ -221,10 +222,14 @@ export default function HomePage() {
           </p>
         </div>
 
-        {/* Profile Circle with Initials and Check Badge */}
+        {/* Profile Circle with User Avatar (Anonymous default) */}
         <Link href="/profile" className="relative group">
-          <div className="w-13 h-13 rounded-full bg-slate-200 border-2 border-[#0066CC] flex items-center justify-center font-bold text-slate-700 text-sm shadow-sm transition-transform group-hover:scale-105">
-            {getInitials(user?.full_name)}
+          <div className="w-13 h-13 rounded-full bg-slate-200 border-2 border-[#0066CC] overflow-hidden flex items-center justify-center shadow-sm transition-transform group-hover:scale-105">
+            <UserAvatar
+              src={user?.avatar_url}
+              alt={user?.full_name || 'โปรไฟล์'}
+              className="w-full h-full"
+            />
           </div>
           <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#10B981] text-white flex items-center justify-center border-2 border-white">
             <Check className="w-2.5 h-2.5 stroke-[3]" />

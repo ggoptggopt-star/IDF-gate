@@ -15,8 +15,15 @@ import {
   ChevronRight,
   Sparkles,
   Lock,
+  Eye,
+  ImagePlus,
+  Trash2,
+  X,
+  Loader2,
 } from 'lucide-react';
 import BankingFaceKycModal from '@/components/BankingFaceKycModal';
+import UserAvatar, { isCustomAvatarUrl } from '@/components/UserAvatar';
+import { compressImageFile } from '@/lib/imageCompressor';
 import {
   loadFaceModels,
   detectSingleFaceFromVideo,
@@ -50,6 +57,76 @@ export default function ProfilePage() {
   const [showReEnrollModal, setShowReEnrollModal] = useState(false);
   const [showPdpaModal, setShowPdpaModal] = useState(false);
   const [pdpaConsent, setPdpaConsent] = useState(Boolean(user?.pdpa_consented));
+
+  // Avatar Menu & Photo Preview Modals
+  const [showAvatarMenu, setShowAvatarMenu] = useState(false);
+  const [showAvatarPreview, setShowAvatarPreview] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const avatarUploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleAvatarFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user?.id) return;
+
+    setAvatarBusy(true);
+    try {
+      const compressed = await compressImageFile(file);
+      const formData = new FormData();
+      formData.append('file', compressed, compressed.name || `avatar-${Date.now()}.webp`);
+
+      const uploadRes = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      const uploadData = await uploadRes.json();
+      const uploadedUrl = uploadData.url || uploadData.fileUrl;
+      if (!uploadData.success || !uploadedUrl) {
+        alert(uploadData.error || 'อัปโหลดรูปโปรไฟล์ไม่สำเร็จ');
+        return;
+      }
+
+      const saveRes = await fetch('/api/users/avatar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: user.id, avatar_url: uploadedUrl }),
+      });
+      const saveData = await saveRes.json();
+      if (saveData.success) {
+        await refreshUsers();
+        setShowAvatarMenu(false);
+      } else {
+        alert(saveData.error || 'บันทึกรูปโปรไฟล์ไม่สำเร็จ');
+      }
+    } catch (err) {
+      console.error('Avatar upload error:', err);
+      alert('เกิดข้อผิดพลาดในการอัปโหลดรูปโปรไฟล์');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleResetAvatar = async () => {
+    if (!user?.id || avatarBusy) return;
+    setAvatarBusy(true);
+    try {
+      const res = await fetch('/api/users/avatar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: user.id, avatar_url: null }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        await refreshUsers();
+        setShowAvatarMenu(false);
+      }
+    } catch (err) {
+      console.error('Reset avatar error:', err);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
@@ -233,15 +310,45 @@ export default function ProfilePage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6 items-start">
         {/* Left Column: Main Profile Card */}
         <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm text-center">
-        {/* Large Avatar */}
-        <div className="relative w-24 h-24 mx-auto mb-3">
-          <div className="w-full h-full rounded-full bg-slate-100 border-4 border-[#0066CC] flex items-center justify-center font-bold text-slate-800 text-2xl shadow-sm">
-            {getInitials(user?.full_name)}
+        {/* Large Interactive Avatar with Camera Badge */}
+        <button
+          type="button"
+          onClick={() => setShowAvatarMenu(true)}
+          className="relative w-24 h-24 mx-auto mb-3 block group cursor-pointer focus:outline-none"
+          title="แตะเพื่อดูหรือเปลี่ยนรูปโปรไฟล์"
+        >
+          <div className="w-full h-full rounded-full bg-slate-100 border-4 border-[#0066CC] overflow-hidden shadow-sm transition-transform group-hover:scale-[1.03]">
+            <UserAvatar
+              src={user?.avatar_url}
+              alt={user?.full_name || 'รูปโปรไฟล์'}
+              className="w-full h-full"
+            />
           </div>
-          <div className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-[#10B981] text-white flex items-center justify-center border-2 border-white shadow-xs">
-            <CheckCircle2 className="w-4 h-4" />
+          <div className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-[#0066CC] group-hover:bg-[#0055B3] text-white flex items-center justify-center border-2 border-white shadow-sm transition-colors">
+            {avatarBusy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Camera className="w-3.5 h-3.5" />
+            )}
           </div>
-        </div>
+        </button>
+
+        {/* Hidden Inputs for Native Camera & Gallery Upload */}
+        <input
+          type="file"
+          ref={avatarCameraInputRef}
+          accept="image/*"
+          capture="user"
+          onChange={handleAvatarFileSelected}
+          className="hidden"
+        />
+        <input
+          type="file"
+          ref={avatarUploadInputRef}
+          accept="image/*"
+          onChange={handleAvatarFileSelected}
+          className="hidden"
+        />
 
         <h3 className="text-lg font-bold text-slate-900">
           {user?.full_name || 'นายอัครชา เปมะวิภาต'}
@@ -481,6 +588,104 @@ export default function ProfilePage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Avatar Action Popup Modal (View / Take Photo / Upload / Reset) */}
+      {showAvatarMenu && (
+        <div
+          onClick={() => !avatarBusy && setShowAvatarMenu(false)}
+          className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl p-5 max-w-xs w-full shadow-2xl space-y-2.5 animate-fadeIn"
+          >
+            <div className="flex items-center justify-between pb-1 border-b border-slate-100">
+              <span className="text-sm font-bold text-slate-800">รูปโปรไฟล์</span>
+              <button
+                type="button"
+                onClick={() => setShowAvatarMenu(false)}
+                className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => {
+                setShowAvatarMenu(false);
+                setShowAvatarPreview(true);
+              }}
+              className="w-full py-3 px-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold flex items-center gap-3 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                <Eye className="w-4 h-4" />
+              </div>
+              <span>ดูรูปโปรไฟล์</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => avatarCameraInputRef.current?.click()}
+              className="w-full py-3 px-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold flex items-center gap-3 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                <Camera className="w-4 h-4" />
+              </div>
+              <span>{avatarBusy ? 'กำลังบันทึกรูปภาพ...' : 'ถ่ายรูปโปรไฟล์'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => avatarUploadInputRef.current?.click()}
+              className="w-full py-3 px-3.5 rounded-2xl bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold flex items-center gap-3 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                <ImagePlus className="w-4 h-4" />
+              </div>
+              <span>{avatarBusy ? 'กำลังอัปโหลด...' : 'อัปโหลดรูปโปรไฟล์'}</span>
+            </button>
+
+            {isCustomAvatarUrl(user?.avatar_url) && (
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={handleResetAvatar}
+                className="w-full py-3 px-3.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-3 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <span>ลบรูป (กลับเป็นรูปไม่ระบุตัวตน)</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Full-Size Profile Photo Viewer Modal */}
+      {showAvatarPreview && (
+        <div
+          onClick={() => setShowAvatarPreview(false)}
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-64 h-64 sm:w-72 sm:h-72 rounded-full overflow-hidden border-4 border-white/80 shadow-2xl bg-slate-200"
+          >
+            <UserAvatar
+              src={user?.avatar_url}
+              alt={user?.full_name || 'รูปโปรไฟล์'}
+              className="w-full h-full"
+            />
+          </div>
+          <p className="text-white font-bold text-sm mt-4">{user?.full_name || 'ผู้ใช้งาน'}</p>
+          <p className="text-slate-300 text-xs mt-1">แตะที่ใดก็ได้เพื่อปิด</p>
         </div>
       )}
     </div>

@@ -170,7 +170,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         switchRole,
         logout,
         refreshUsers: async () => {
-          await fetchUsers();
+          const updatedList = await fetchUsers();
+          if (user && Array.isArray(updatedList)) {
+            const fresh = updatedList.find((u: User) => u.id === user.id);
+            if (fresh) {
+              setUser(fresh);
+            }
+          }
         },
       }}
     >

@@ -276,11 +276,15 @@ function TripContent() {
         .bindPopup(`<b>${currentReq.destination_name || 'จุดหมายปลายทาง'}</b><br>เป้าหมายการเดินทาง`);
       destMarkerRef.current = destMarker;
 
-      // 3. Student Avatar Marker with Green Radar Pulse
-      const avatarSrc =
-        currentReq.avatar_url ||
-        `/uploads/faces/${currentReq.student_id}/straight.jpg` ||
-        'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150';
+      // 3. Student Avatar Marker with Green Radar Pulse (Custom uploaded avatar or Anonymous Silhouette)
+      const anonAvatarDataUri =
+        'data:image/svg+xml;utf8,' +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="#E2E8F0"/><circle cx="60" cy="44" r="22" fill="#94A3B8"/><path d="M20 118 C20 88, 38 74, 60 74 C82 74, 100 88, 100 118 Z" fill="#94A3B8"/></svg>'
+        );
+      const hasCustomAvatar =
+        Boolean(currentReq.avatar_url) && !String(currentReq.avatar_url).includes('unsplash.com');
+      const avatarSrc = hasCustomAvatar ? currentReq.avatar_url! : anonAvatarDataUri;
       const studentName = currentReq.student_name || 'นักเรียน';
       const classGroup = currentReq.group_code || 'ปวส.2/1';
 
@@ -291,8 +295,8 @@ function TripContent() {
             <div style="position:absolute;top:28px;left:50%;transform:translate(-50%,-50%);width:78px;height:78px;border-radius:50%;background:rgba(34,197,94,0.3);animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;pointer-events:none;"></div>
             <div style="position:absolute;top:28px;left:50%;transform:translate(-50%,-50%);width:58px;height:58px;border-radius:50%;background:rgba(16,185,129,0.35);border:2px solid rgba(52,211,153,0.7);pointer-events:none;"></div>
 
-            <div style="position:relative;width:50px;height:50px;border-radius:50%;overflow:hidden;border:3px solid #10b981;box-shadow:0 0 16px rgba(16,185,129,0.8),0 4px 12px rgba(0,0,0,0.6);background:#0f172a;z-index:10;">
-              <img src="${avatarSrc}" alt="${studentName}" style="width:100%;height:100%;object-fit:cover;" onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150';" />
+            <div style="position:relative;width:50px;height:50px;border-radius:50%;overflow:hidden;border:3px solid #10b981;box-shadow:0 0 16px rgba(16,185,129,0.8),0 4px 12px rgba(0,0,0,0.6);background:#E2E8F0;z-index:10;">
+              <img src="${avatarSrc}" alt="${studentName}" style="width:100%;height:100%;object-fit:cover;" onerror="this.onerror=null; this.src='${anonAvatarDataUri}';" />
               <span style="position:absolute;bottom:2px;right:2px;width:11px;height:11px;border-radius:50%;background:#22c55e;border:2px solid #ffffff;box-shadow:0 0 6px #22c55e;"></span>
             </div>
 
