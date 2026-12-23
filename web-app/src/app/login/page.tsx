@@ -292,16 +292,7 @@ export default function LoginPage() {
             </div>
 
             <div>
-              <div className="flex justify-between items-center mb-1.5">
-                <label className="text-xs font-medium text-slate-700">รหัสผ่าน</label>
-                <button
-                  type="button"
-                  onClick={() => alert('รหัสผ่านเริ่มต้นคือ 123456')}
-                  className="text-[11px] text-[#0066CC] hover:underline"
-                >
-                  ลืมรหัสผ่าน?
-                </button>
-              </div>
+              <label className="block text-xs font-medium text-slate-700 mb-1.5">รหัสผ่าน</label>
               <div className="relative">
                 <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                   <Lock className="w-4 h-4" />
@@ -315,19 +306,6 @@ export default function LoginPage() {
                   className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200/80 rounded-2xl text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0066CC]/20 focus:border-[#0066CC] transition-all"
                 />
               </div>
-            </div>
-
-            {/* Remember Device Toggle */}
-            <div className="flex items-center justify-between py-0.5 px-1">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-[#0066CC] focus:ring-[#0066CC]"
-                />
-                <span className="text-xs text-slate-600 font-medium">จดจำบัญชีในอุปกรณ์นี้ (ไม่ต้องล็อกอินซ้ำ)</span>
-              </label>
             </div>
 
             <button
