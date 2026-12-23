@@ -202,12 +202,12 @@ export default function ApproverDashboard() {
       )}
       {/* Header Banner */}
       <div className="bg-slate-900 text-white rounded-3xl p-5 shadow-sm border border-slate-800">
-        <div className="flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-bold tracking-wider uppercase text-emerald-400 bg-emerald-950 px-2.5 py-0.5 rounded-full border border-emerald-800">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <span className="inline-block whitespace-nowrap text-[10px] font-bold tracking-wider uppercase text-emerald-400 bg-emerald-950 px-2.5 py-0.5 rounded-full border border-emerald-800">
               5-Tier Approver Workflow
             </span>
-            <h2 className="text-base font-bold text-white mt-1">
+            <h2 className="text-base font-bold text-white mt-2 leading-snug">
               {userStep === 1 && 'ขั้นที่ 1: ตรวจสอบและลงนามครูรายวิชา'}
               {userStep === 2 && 'ขั้นที่ 2: ตรวจสอบและลงนามครูที่ปรึกษา'}
               {userStep === 3 && 'ขั้นที่ 3: กลั่นกรองระดับหัวหน้าแผนกวิชา ทธด.'}
@@ -215,24 +215,13 @@ export default function ApproverDashboard() {
               {userStep === 5 && 'ขั้นที่ 5: พิจารณาอนุมัติขั้นสุดท้าย (รอง ผอ.)'}
               {userStep === 0 && 'แผงควบคุมการอนุมัติ 5 ขั้นตอน (โหมดทดสอบ/สาธิต)'}
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-400 mt-1 truncate">
               ผู้อนุมัติ: <span className="text-slate-200 font-semibold">{user?.full_name}</span>
             </p>
           </div>
 
-          <div className="w-11 h-11 rounded-2xl bg-white/10 flex items-center justify-center text-emerald-400 shrink-0">
+          <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center text-emerald-400 shrink-0">
             {React.createElement(getStepIcon(userStep || 1), { className: 'w-6 h-6' })}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={exportRequestsCsv}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm shrink-0"
-              title="ดาวน์โหลดรายงานเป็นไฟล์ Excel (CSV)"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
-            </button>
           </div>
         </div>
       </div>
