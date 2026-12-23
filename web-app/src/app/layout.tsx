@@ -30,7 +30,8 @@ export default function RootLayout({
     <html lang="th">
       <head>
         <meta name="theme-color" content="#0066CC" />
-        <link rel="icon" href="/icon.png" />
+        <link rel="icon" href="/icon.png?v=2" type="image/png" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2" />
       </head>
       <body className="antialiased bg-slate-900 min-h-screen text-slate-800 font-sans selection:bg-blue-100 selection:text-blue-900 overflow-x-hidden">
         <AuthProvider>

@@ -245,14 +245,16 @@ export default function LoginPage() {
     <div className="min-h-screen bg-[#F4F7FB] flex flex-col justify-between p-4 max-w-md mx-auto">
       {/* Header Profile Emblem */}
       <div className="pt-6 pb-2 text-center flex flex-col items-center">
-        {/* Glow AI Face Circle */}
+        {/* Brand Logo Circle (White Dog Line-Art on Web Blue Gradient) */}
         <div className="relative mb-3">
-          <div className="w-20 h-20 rounded-full bg-gradient-to-b from-[#00A3FF] to-[#0055B3] p-[3px] shadow-[0_0_25px_rgba(0,163,255,0.4)] flex items-center justify-center">
-            <div className="w-full h-full rounded-full bg-[#03152B] flex items-center justify-center relative overflow-hidden">
-              <ScanFace className="w-10 h-10 text-cyan-400 animate-pulse" />
-            </div>
+          <div className="w-22 h-22 rounded-full bg-gradient-to-b from-[#007DE0] to-[#0055B3] p-2.5 shadow-[0_8px_24px_rgba(0,102,204,0.35)] border-2 border-white/80 flex items-center justify-center relative overflow-hidden">
+            <img
+              src="/logo-dog-white.png"
+              alt="Smart Gate Pass AI Logo"
+              className="w-full h-full object-contain drop-shadow-sm"
+            />
           </div>
-          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 bg-[#10B981] text-white text-[10px] font-bold px-2 py-0.5 rounded-full border border-white shadow-sm whitespace-nowrap">
+          <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 bg-[#10B981] text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full border-2 border-white shadow-sm whitespace-nowrap">
             AI FACE
           </span>
         </div>
