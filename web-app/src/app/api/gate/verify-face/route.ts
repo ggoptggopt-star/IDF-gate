@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, queryOne, execute } from '@/lib/db';
 import { requireRoles } from '@/lib/auth';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
 import {
@@ -148,7 +149,7 @@ export async function POST(req: NextRequest) {
         targetStudentId
       );
 
-    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const nowStr = getBangkokNowSql();
     const newLogId = `log-${Date.now()}`;
 
     // Automatically resolve direction based on latest request status when direction === 'auto'

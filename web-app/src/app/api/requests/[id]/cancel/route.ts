@@ -1,27 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
+import { requireAuth } from '@/lib/auth';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = requireAuth(req);
+    if (auth.error) return auth.error;
+
     const { id } = await params;
-    let student_id: string | undefined;
-    try {
-      const body = await req.json();
-      student_id = body?.student_id;
-    } catch {
-      // Allow empty body
-    }
 
     const request = await queryOne<LeaveRequest>(`SELECT * FROM leave_requests WHERE id = ?`, id);
     if (!request) {
       return NextResponse.json({ success: false, error: 'ไม่พบคำร้องขออนุญาตในระบบ' }, { status: 404 });
     }
 
-    if (student_id && request.student_id !== student_id) {
+    if (auth.session.role !== 'admin' && request.student_id !== auth.session.id) {
       return NextResponse.json({ success: false, error: 'ไม่มีสิทธิ์ยกเลิกคำร้องของผู้อื่น' }, { status: 403 });
     }
 
@@ -43,7 +41,7 @@ export async function POST(
       );
     }
 
-    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const nowStr = getBangkokNowSql();
 
     await execute(
       `UPDATE leave_requests

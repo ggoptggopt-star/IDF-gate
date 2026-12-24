@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, execute } from '@/lib/db';
 import { GateExitLog } from '@/types';
+import { requireRoles } from '@/lib/auth';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 export async function GET() {
   try {
@@ -24,11 +26,14 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = requireRoles(req, ['admin', 'guard']);
+    if (auth.error) return auth.error;
+
     const body = await req.json();
-    const { guard_id, reason = 'คำสั่งฉุกเฉินเจ้าหน้าที่ รปภ. (Manual Release)' } = body;
+    const { reason = 'คำสั่งฉุกเฉินเจ้าหน้าที่ รปภ. (Manual Release)' } = body;
 
     const newId = `log-manual-${Date.now()}`;
-    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const nowStr = getBangkokNowSql();
 
     await execute(`
       INSERT INTO gate_exit_logs (
@@ -36,7 +41,7 @@ export async function POST(req: NextRequest) {
       ) VALUES (
         ?, NULL, NULL, 'exit', 14.1285, 100.9985, 1.0, 'guard_manual', ?, ?
       )
-    `, newId, guard_id || 'user-guard-gate1', nowStr);
+    `, newId, auth.session.id, nowStr);
 
     return NextResponse.json({
       success: true,

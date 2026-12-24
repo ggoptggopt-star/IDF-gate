@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { execute, queryOne } from '@/lib/db';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     const userAgent = req.headers.get('user-agent') || 'Unknown';
 
     const existing = await queryOne(`SELECT id FROM push_subscriptions WHERE endpoint = ?`, endpoint);
-    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const nowStr = getBangkokNowSql();
 
     if (existing) {
       await execute(

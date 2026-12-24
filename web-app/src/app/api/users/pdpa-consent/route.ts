@@ -1,15 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { execute, queryOne } from '@/lib/db';
+import { requireAuth } from '@/lib/auth';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 export async function POST(req: NextRequest) {
   try {
-    const { user_id, consent, initial_lat, initial_lng } = await req.json();
+    const auth = requireAuth(req);
+    if (auth.error) return auth.error;
 
-    if (!user_id) {
-      return NextResponse.json({ success: false, error: 'กรุณาระบุ user_id' }, { status: 400 });
+    const { user_id: requestedUserId, consent, initial_lat, initial_lng } = await req.json();
+
+    if (requestedUserId && requestedUserId !== auth.session.id && auth.session.role !== 'admin') {
+      return NextResponse.json({ success: false, error: 'ไม่มีสิทธิ์แก้ไขข้อมูล PDPA ของบัญชีอื่น' }, { status: 403 });
     }
 
-    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const user_id =
+      auth.session.role === 'admin' && typeof requestedUserId === 'string' && requestedUserId.trim()
+        ? requestedUserId.trim()
+        : auth.session.id;
+
+    const nowStr = getBangkokNowSql();
     
     if (initial_lat && initial_lng) {
       await execute(`

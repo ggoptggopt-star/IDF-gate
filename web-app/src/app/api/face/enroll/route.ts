@@ -1,24 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
 import { execute, queryOne } from '@/lib/db';
+import { requireAuth } from '@/lib/auth';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 import fs from 'node:fs';
 import path from 'node:path';
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = requireAuth(req);
+    if (auth.error) return auth.error;
+
     const body = await req.json();
     const {
-      user_id,
+      user_id: requestedUserId,
       snapshots = {}, // { straight: base64, left: base64, right: base64, smile: base64 }
       embedding_vector = null, // 128-D face descriptor array from @vladmandic/face-api
       liveness_score = 0.992,
     } = body;
 
-    if (!user_id) {
-      return NextResponse.json({ success: false, error: 'กรุณาระบุ user_id' }, { status: 400 });
+    // อนุญาตให้ลงทะเบียนใบหน้าเฉพาะบัญชีของตนเองเท่านั้น (ยกเว้น admin)
+    const user_id =
+      auth.session.role === 'admin' && typeof requestedUserId === 'string' && requestedUserId.trim()
+        ? requestedUserId.trim()
+        : auth.session.id;
+
+    if (requestedUserId && requestedUserId !== auth.session.id && auth.session.role !== 'admin') {
+      return NextResponse.json({ success: false, error: 'ไม่มีสิทธิ์ลงทะเบียนใบหน้าแทนบัญชีอื่น' }, { status: 403 });
     }
 
-    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const nowStr = getBangkokNowSql();
 
     // Save base64 snapshot images (Vercel Blob on cloud -> data URI fallback on Vercel -> local disk on PC)
     const saveSnapshot = async (angle: string, dataUri?: string): Promise<string> => {

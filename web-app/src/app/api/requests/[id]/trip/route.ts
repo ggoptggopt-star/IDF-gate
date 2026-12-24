@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 export async function GET(
   req: NextRequest,
@@ -66,7 +67,7 @@ export async function POST(
       return NextResponse.json({ success: false, error: 'ไม่พบข้อมูลคำร้อง' }, { status: 404 });
     }
 
-    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const nowStr = getBangkokNowSql();
 
     // Save GPS ping if coords provided
     if (lat && lng) {

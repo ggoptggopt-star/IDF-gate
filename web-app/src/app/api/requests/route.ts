@@ -4,6 +4,7 @@ import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
 import { expireOutdatedRequests, getBangkokNow, validateLeaveDateTime } from '@/lib/requestExpiry';
 import { resolveApprovalRouting } from '@/lib/scheduleHelper';
+import { getBangkokNowSql, getBangkokDateStr } from '@/lib/bangkokTime';
 
 export async function GET(req: NextRequest) {
   try {
@@ -171,14 +172,14 @@ export async function POST(req: NextRequest) {
     const requestCode = `#GP-2569-${String(nextSeq).padStart(3, '0')}`;
     const newId = `req-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-    const todayStr = leave_date || new Date().toISOString().split('T')[0];
+    const todayStr = leave_date || getBangkokDateStr();
     const startTimeStr = allowed_start_time || '12:30';
     const endTimeStr = allowed_end_time || '15:30';
     const isReturnRequired = is_return_required !== undefined 
       ? (is_return_required ? 1 : 0) 
       : (endTimeStr.includes('ไม่กลับ') ? 0 : 1);
 
-    const nowSql = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const nowSql = getBangkokNowSql();
     const skipStep1 = !validCourseId;
     const initialStep = skipStep1 ? 2 : 1;
     const finalStep1TeacherId = skipStep1 ? null : step1TeacherId;

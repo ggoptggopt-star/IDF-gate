@@ -134,6 +134,21 @@ export function clearSessionCookie(res: NextResponse): void {
   });
 }
 
+export function requireAuth(
+  req: NextRequest
+): { session: SessionPayload; error?: undefined } | { session?: undefined; error: NextResponse } {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return {
+      error: NextResponse.json(
+        { success: false, error: 'กรุณาเข้าสู่ระบบก่อนดำเนินการ (Unauthorized)' },
+        { status: 401 }
+      ),
+    };
+  }
+  return { session };
+}
+
 export function requireRoles(
   req: NextRequest,
   allowedRoles: string[]

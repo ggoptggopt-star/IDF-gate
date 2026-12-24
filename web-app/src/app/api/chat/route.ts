@@ -4,6 +4,7 @@ import { LeaveRequest } from '@/types';
 import { GoogleGenAI } from '@google/genai';
 import { sendPushToUsers } from '@/lib/webPushServer';
 import { expireOutdatedRequests, validateLeaveDateTime } from '@/lib/requestExpiry';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 import {
   getStudentGroupInfo,
   getCoursesForClassGroup,
@@ -1098,7 +1099,7 @@ ${getStepLine(5, 'รองผู้อำนวยการ', s5Name)}`;
       const nextSeq = Math.max(100, Number(maxRow?.max_seq || 0)) + 1;
       const requestCode = `#GP-2569-${String(nextSeq).padStart(3, '0')}`;
       const newId = `req-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-      const nowSql = new Date().toISOString().replace('T', ' ').substring(0, 19);
+      const nowSql = getBangkokNowSql();
 
       // Auto-skip Step 1 if lunch break (12:00-13:00) or no teacher-led class overlaps
       const skipStep1 = routing.skipStep1;

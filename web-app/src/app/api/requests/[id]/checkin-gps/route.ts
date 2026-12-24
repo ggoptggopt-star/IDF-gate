@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, execute } from '@/lib/db';
+import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 function calculateHaversineDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371e3; // metres
@@ -41,7 +42,7 @@ export async function POST(
     
     // Geofencing radius threshold (e.g. 300 meters)
     const isVerified = distanceMeters <= 300 ? 1 : 0;
-    const nowStr = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const nowStr = getBangkokNowSql();
 
     await execute(`
       UPDATE leave_requests

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@/lib/db';
+import { query, isTursoEnabled } from '@/lib/db';
 import { requireRoles } from '@/lib/auth';
 
 const TABLES_INFO: { [key: string]: { thaiName: string; desc: string } } = {
@@ -10,6 +10,9 @@ const TABLES_INFO: { [key: string]: { thaiName: string; desc: string } } = {
   face_embeddings: { thaiName: 'ข้อมูลใบหน้า AI (128 มิติ)', desc: 'เวกเตอร์คุณลักษณะใบหน้า 128 มิติสำหรับ AI Face Recognition' },
   leave_requests: { thaiName: 'ใบคำร้องขออนุญาตออก', desc: 'ข้อมูลขอออก, ผลอนุมัติ 5 ขั้นตอน และพิกัดเช็คอิน GPS' },
   gate_exit_logs: { thaiName: 'ประวัติการผ่านไม้กั้น (Audit Log)', desc: 'บันทึกเวลาเปิดไม้กั้น ขาออก/ขากลับ และค่าความแม่นยำ AI' },
+  chat_histories: { thaiName: 'ประวัติแชท Cloud Sync', desc: 'ซิงค์บทสนทนากับน้องเกต AI ข้ามอุปกรณ์ (มือถือ/คอม)' },
+  gate_commands: { thaiName: 'คิวคำสั่ง Cloud ESP32', desc: 'คำสั่งเปิด/ปิด/แจ้งเตือนไม้กั้นที่ส่งผ่าน Cloud ไปยัง ESP32' },
+  gate_devices: { thaiName: 'สถานะบอร์ด ESP32 (Heartbeat)', desc: 'สถานะออนไลน์, IP และค่าระยะเซนเซอร์ HC-SR04 ล่าสุด' },
 };
 
 export async function GET(req: NextRequest) {
@@ -57,6 +60,7 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json({
         success: true,
+        dbMode: isTursoEnabled() ? 'Turso Cloud' : 'Local SQLite',
         tables: tableSummaries,
         currentTable: {
           name: tableName,
@@ -71,6 +75,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      dbMode: isTursoEnabled() ? 'Turso Cloud' : 'Local SQLite',
       tables: tableSummaries,
     });
   } catch (error: any) {
