@@ -29,6 +29,8 @@
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <ESP32Servo.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
@@ -36,6 +38,13 @@
 // --- ตั้งค่าเครือข่าย Wi-Fi ภายในสถานศึกษา / จุดสาธิต ---
 const char* ssid     = "OICEC_GATE_DEMO";       // เปลี่ยนเป็นชื่อ Wi-Fi ที่ใช้งาน
 const char* password = "password1234";          // รหัสผ่าน Wi-Fi
+
+// --- ตั้งค่า Cloud Sync (เชื่อมต่อกับเว็บจริงบน Vercel ได้จากทุกเครือข่าย Wi-Fi) ---
+const bool CLOUD_SYNC_ENABLED   = true;
+const char* CLOUD_BASE_URL      = "https://idf-gate.vercel.app";
+const char* GATE_ID             = "gate1";
+const char* GATE_SECRET         = "";           // เว้นว่างได้ (หรือตั้งให้ตรงกับ ESP32_GATE_SECRET บน Vercel)
+const unsigned long CLOUD_POLL_INTERVAL_MS = 800; // ดึงคำสั่งใหม่ทุก 0.8 วินาที
 
 // --- ตั้งค่า AP สำรอง (ทำงานอัตโนมัติหากเชื่อม Wi-Fi ด้านบนไม่ได้) ---
 const char* apSsid     = "OICEC_GATE_AP";
@@ -59,8 +68,20 @@ bool isGateOpen = false;
 bool isApMode = false;
 unsigned long openTimestamp = 0;
 unsigned long denyResetTimestamp = 0;
+unsigned long lastCloudPollTimestamp = 0;
 bool isShowingDeny = false;
 const unsigned long AUTO_CLOSE_DELAY_MS = 4000; // ปิดอัตโนมัติหลังเปิด 4 วินาที
+
+// ดึงค่า String จาก JSON แบบไม่ต้องลงไลบรารีเสริม
+String extractJsonString(const String& json, const String& key) {
+  String pattern = "\"" + key + "\":\"";
+  int start = json.indexOf(pattern);
+  if (start < 0) return "";
+  start += pattern.length();
+  int end = json.indexOf("\"", start);
+  if (end < 0) return "";
+  return json.substring(start, end);
+}
 
 // ช่วยตัดและจัดข้อความให้พอดีจอ LCD 16 ตัวอักษร (ASCII เท่านั้น)
 String toLcdLine(String input) {
@@ -330,9 +351,57 @@ void setup() {
   Serial.println("[SERVER] HTTP REST Server started on port 80");
 }
 
+// ฟังก์ชันดึงคำสั่งจาก Cloud Server (Vercel) พร้อมส่ง Heartbeat + ระยะ HC-SR04
+void pollCloudCommand() {
+  if (!CLOUD_SYNC_ENABLED || isApMode || WiFi.status() != WL_CONNECTED) return;
+
+  long dist = readUltrasonicDistanceCm();
+  String url = String(CLOUD_BASE_URL) + "/api/gate/cloud-command?gate_id=" + String(GATE_ID) +
+               "&distance_cm=" + String(dist) +
+               "&is_open=" + String(isGateOpen ? "1" : "0") +
+               "&ip=" + WiFi.localIP().toString();
+  if (strlen(GATE_SECRET) > 0) {
+    url += "&secret=" + String(GATE_SECRET);
+  }
+
+  WiFiClientSecure client;
+  client.setInsecure(); // ใช้ HTTPS บน Vercel โดยไม่ต้องฝัง Root CA
+
+  HTTPClient http;
+  http.setTimeout(3000);
+  if (http.begin(client, url)) {
+    int httpCode = http.GET();
+    if (httpCode == 200) {
+      String payload = http.getString();
+      if (payload.indexOf("\"hasCommand\":true") >= 0) {
+        String cmd = extractJsonString(payload, "command");
+        if (cmd == "open") {
+          String studentCode = extractJsonString(payload, "student_code");
+          String reqCode = extractJsonString(payload, "code");
+          String direction = extractJsonString(payload, "direction");
+          openGate(studentCode, reqCode, direction);
+        } else if (cmd == "deny") {
+          String reason = extractJsonString(payload, "reason");
+          denyGate(reason);
+        } else if (cmd == "close") {
+          closeGate();
+        }
+      }
+    }
+    http.end();
+  }
+}
+
 // --- ฟังก์ชัน Loop ---
 void loop() {
   server.handleClient();
+
+  // ดึงคำสั่งจาก Cloud (Vercel) เป็นระยะเมื่อต่อ Wi-Fi ปกติ
+  if (CLOUD_SYNC_ENABLED && !isApMode && WiFi.status() == WL_CONNECTED &&
+      (millis() - lastCloudPollTimestamp >= CLOUD_POLL_INTERVAL_MS)) {
+    lastCloudPollTimestamp = millis();
+    pollCloudCommand();
+  }
 
   // ตรวจสอบระบบนับถอยหลังปิดไม้กั้นอัตโนมัติ (Auto-close timer)
   if (isGateOpen && (millis() - openTimestamp >= AUTO_CLOSE_DELAY_MS)) {

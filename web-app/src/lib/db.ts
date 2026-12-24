@@ -67,6 +67,23 @@ async function ensureTursoInitialized(): Promise<Client> {
             messages_json TEXT NOT NULL,
             updated_at TEXT NOT NULL
           );`,
+          `CREATE TABLE IF NOT EXISTS gate_commands (
+            id TEXT PRIMARY KEY,
+            gate_id TEXT NOT NULL DEFAULT 'gate1',
+            command TEXT NOT NULL,
+            payload_json TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            consumed_at INTEGER
+          );`,
+          `CREATE INDEX IF NOT EXISTS idx_gate_cmd_lookup ON gate_commands(gate_id, status, created_at);`,
+          `CREATE TABLE IF NOT EXISTS gate_devices (
+            gate_id TEXT PRIMARY KEY,
+            ip TEXT,
+            distance_cm REAL,
+            is_open INTEGER DEFAULT 0,
+            last_seen_at INTEGER NOT NULL
+          );`,
         ];
         for (const sql of safeMigrations) {
           try {
@@ -165,6 +182,27 @@ export function getDb(): DatabaseSync {
         user_id TEXT PRIMARY KEY,
         messages_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+    `);
+    localDbInstance.exec(`
+      CREATE TABLE IF NOT EXISTS gate_commands (
+        id TEXT PRIMARY KEY,
+        gate_id TEXT NOT NULL DEFAULT 'gate1',
+        command TEXT NOT NULL,
+        payload_json TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER NOT NULL,
+        consumed_at INTEGER
+      );
+    `);
+    localDbInstance.exec(`CREATE INDEX IF NOT EXISTS idx_gate_cmd_lookup ON gate_commands(gate_id, status, created_at);`);
+    localDbInstance.exec(`
+      CREATE TABLE IF NOT EXISTS gate_devices (
+        gate_id TEXT PRIMARY KEY,
+        ip TEXT,
+        distance_cm REAL,
+        is_open INTEGER DEFAULT 0,
+        last_seen_at INTEGER NOT NULL
       );
     `);
   } catch {}

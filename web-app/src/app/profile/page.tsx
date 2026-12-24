@@ -29,6 +29,7 @@ import {
   detectSingleFaceFromVideo,
   extractFaceDescriptorFromImageSrc,
   findBestFaceMatch,
+  STRICT_FACE_LOGIN_THRESHOLD,
   EnrolledFaceRecord,
 } from '@/lib/faceRecognition';
 
@@ -225,7 +226,7 @@ export default function ProfilePage() {
         const det = await detectSingleFaceFromVideo(testScanVideoRef.current);
         if (!det) continue;
 
-        const match = findBestFaceMatch(det.descriptor, myEnrolled, 0.55);
+        const match = findBestFaceMatch(det.descriptor, myEnrolled, STRICT_FACE_LOGIN_THRESHOLD);
         const pct = Math.round(match.similarityScore * 1000) / 10;
         setSimilarityScore(pct);
         stopTestScanCamera();

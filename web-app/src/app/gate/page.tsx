@@ -100,15 +100,64 @@ export default function GatePage() {
 
   // Real-time Logs
   const [logs, setLogs] = useState<GateExitLog[]>([]);
+  const [hardwareMode, setHardwareMode] = useState<'cloud' | 'lan'>('cloud');
+  const [gateId, setGateId] = useState('gate1');
   const [esp32Ip, setEsp32Ip] = useState('192.168.1.105');
-  const [syncToHardware, setSyncToHardware] = useState(false);
+  const [syncToHardware, setSyncToHardware] = useState(true);
   const [esp32PingStatus, setEsp32PingStatus] = useState<{
     checking: boolean;
     online: boolean | null;
     text: string;
   }>({ checking: false, online: null, text: '' });
 
+  const checkCloudDeviceStatus = async (silent = false) => {
+    if (!silent) {
+      setEsp32PingStatus({ checking: true, online: null, text: 'กำลังตรวจสอบสถานะ ESP32 บน Cloud...' });
+    }
+    try {
+      const res = await fetch(`/api/gate/cloud-command?mode=status&gate_id=${encodeURIComponent(gateId.trim() || 'gate1')}`);
+      const data = await res.json();
+      if (data.success && data.online) {
+        const dist = typeof data.distance_cm === 'number' ? data.distance_cm : null;
+        if (dist !== null && dist < 400) setUltrasonicDistance(dist);
+        setEsp32PingStatus({
+          checking: false,
+          online: true,
+          text: `ESP32 ออนไลน์ผ่าน Cloud (${data.gate_id}${data.ip ? ` • IP: ${data.ip}` : ''} • HC-SR04: ${dist ?? '-'} cm)`,
+        });
+      } else {
+        setEsp32PingStatus({
+          checking: false,
+          online: false,
+          text: `รอสัญญาณจากบอร์ด ESP32 (${gateId.trim() || 'gate1'}) — เปิดไฟบอร์ดและต่อ Wi-Fi เพื่อซิงค์อัตโนมัติ`,
+        });
+      }
+    } catch {
+      if (!silent) {
+        setEsp32PingStatus({
+          checking: false,
+          online: false,
+          text: 'ไม่สามารถตรวจสอบสถานะ Cloud ได้ในขณะนี้',
+        });
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!syncToHardware || hardwareMode !== 'cloud') return;
+    checkCloudDeviceStatus(true);
+    const timer = setInterval(() => {
+      checkCloudDeviceStatus(true);
+    }, 4000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncToHardware, hardwareMode, gateId]);
+
   const handlePingEsp32 = async () => {
+    if (hardwareMode === 'cloud') {
+      await checkCloudDeviceStatus(false);
+      return;
+    }
     if (!esp32Ip.trim()) return;
     setEsp32PingStatus({ checking: true, online: null, text: 'กำลังเชื่อมต่อบอร์ด ESP32...' });
     try {
@@ -139,7 +188,20 @@ export default function GatePage() {
   };
 
   const sendHardwareDeny = (reasonAscii: string) => {
-    if (!syncToHardware || !esp32Ip.trim()) return;
+    if (!syncToHardware) return;
+    if (hardwareMode === 'cloud') {
+      fetch('/api/gate/cloud-command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gate_id: gateId.trim() || 'gate1',
+          command: 'deny',
+          reason: reasonAscii,
+        }),
+      }).catch(() => {});
+      return;
+    }
+    if (!esp32Ip.trim()) return;
     fetch('/api/gate/hardware', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -298,19 +360,33 @@ export default function GatePage() {
     setLcdLine1(`${direction === 'return' ? 'RET' : 'EXIT'}: ${(studentCode || studentName).slice(0, 10)}`);
     setLcdLine2(`${reqCode} OK`);
 
-    // Forward command through Next.js server-side proxy (prevents HTTPS->HTTP Mixed Content block)
-    if (syncToHardware && esp32Ip.trim()) {
-      fetch('/api/gate/hardware', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ip: esp32Ip.trim(),
-          command: 'open',
-          student_code: studentCode || 'PASS',
-          code: reqCode || '#GP-2569',
-          direction,
-        }),
-      }).catch(() => {});
+    // Forward command to real ESP32 via Cloud Queue (Vercel) or Local LAN IP Proxy
+    if (syncToHardware) {
+      if (hardwareMode === 'cloud') {
+        fetch('/api/gate/cloud-command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            gate_id: gateId.trim() || 'gate1',
+            command: 'open',
+            student_code: studentCode || 'PASS',
+            code: reqCode || '#GP-2569',
+            direction,
+          }),
+        }).catch(() => {});
+      } else if (esp32Ip.trim()) {
+        fetch('/api/gate/hardware', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ip: esp32Ip.trim(),
+            command: 'open',
+            student_code: studentCode || 'PASS',
+            code: reqCode || '#GP-2569',
+            direction,
+          }),
+        }).catch(() => {});
+      }
     }
 
     setTimeout(() => {
@@ -1082,37 +1158,90 @@ export default function GatePage() {
                     onChange={(e) => setSyncToHardware(e.target.checked)}
                     className="w-3.5 h-3.5 text-blue-600 rounded"
                   />
-                  <span className="text-[11px] text-slate-600 font-medium">ส่งคำสั่ง HTTP ไปยังบอร์ด</span>
+                  <span className="text-[11px] text-slate-600 font-medium">ส่งคำสั่งไปยังบอร์ด</span>
                 </label>
               </div>
 
               {syncToHardware && (
                 <div className="space-y-2">
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={esp32Ip}
-                      onChange={(e) => setEsp32Ip(e.target.value)}
-                      placeholder="IP บอร์ด ESP32 เช่น 192.168.1.105 หรือ 192.168.4.1"
-                      className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
-                    />
+                  {/* Mode Switcher: Cloud Sync (Vercel) vs Local LAN IP */}
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-200/70 p-1 rounded-xl">
                     <button
                       type="button"
-                      onClick={() => setEsp32Ip('192.168.4.1')}
-                      className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#0066CC] border border-blue-200 rounded-xl text-[11px] font-bold cursor-pointer shrink-0"
-                      title="ใช้ IP มาตรฐานของโหมด AP (OICEC_GATE_AP)"
+                      onClick={() => {
+                        setHardwareMode('cloud');
+                        setEsp32PingStatus({ checking: false, online: null, text: '' });
+                      }}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        hardwareMode === 'cloud'
+                          ? 'bg-[#0066CC] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
-                      AP Mode
+                      ☁️ Cloud Sync (Vercel)
                     </button>
                     <button
                       type="button"
-                      onClick={handlePingEsp32}
-                      disabled={esp32PingStatus.checking}
-                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white rounded-xl text-xs font-semibold cursor-pointer shrink-0"
+                      onClick={() => {
+                        setHardwareMode('lan');
+                        setEsp32PingStatus({ checking: false, online: null, text: '' });
+                      }}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        hardwareMode === 'lan'
+                          ? 'bg-slate-800 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
-                      {esp32PingStatus.checking ? '...' : 'Ping'}
+                      📡 Local LAN IP
                     </button>
                   </div>
+
+                  {hardwareMode === 'cloud' ? (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={gateId}
+                        onChange={(e) => setGateId(e.target.value)}
+                        placeholder="รหัสประตู เช่น gate1"
+                        className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={handlePingEsp32}
+                        disabled={esp32PingStatus.checking}
+                        className="px-3 py-1.5 bg-[#0066CC] hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-semibold cursor-pointer shrink-0"
+                      >
+                        {esp32PingStatus.checking ? '...' : 'เช็คสถานะ'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={esp32Ip}
+                        onChange={(e) => setEsp32Ip(e.target.value)}
+                        placeholder="IP บอร์ด ESP32 เช่น 192.168.1.105 หรือ 192.168.4.1"
+                        className="flex-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setEsp32Ip('192.168.4.1')}
+                        className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#0066CC] border border-blue-200 rounded-xl text-[11px] font-bold cursor-pointer shrink-0"
+                        title="ใช้ IP มาตรฐานของโหมด AP (OICEC_GATE_AP)"
+                      >
+                        AP Mode
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handlePingEsp32}
+                        disabled={esp32PingStatus.checking}
+                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white rounded-xl text-xs font-semibold cursor-pointer shrink-0"
+                      >
+                        {esp32PingStatus.checking ? '...' : 'Ping'}
+                      </button>
+                    </div>
+                  )}
+
                   {esp32PingStatus.text && (
                     <div
                       className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border ${
