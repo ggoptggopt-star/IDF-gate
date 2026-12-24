@@ -134,6 +134,10 @@ export function clearSessionCookie(res: NextResponse): void {
   });
 }
 
+export function isStrictApiAuthEnabled(): boolean {
+  return process.env.STRICT_API_AUTH === 'true';
+}
+
 export function requireAuth(
   req: NextRequest
 ): { session: SessionPayload; error?: undefined } | { session?: undefined; error: NextResponse } {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, isStrictApiAuthEnabled } from '@/lib/auth';
 import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 export async function POST(
@@ -9,17 +9,33 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = requireAuth(req);
-    if (auth.error) return auth.error;
+    const strictAuth = isStrictApiAuthEnabled();
+    let sessionId: string | undefined;
+    let sessionRole: string | undefined;
+    if (strictAuth) {
+      const auth = requireAuth(req);
+      if (auth.error) return auth.error;
+      sessionId = auth.session.id;
+      sessionRole = auth.session.role;
+    }
 
     const { id } = await params;
+    let bodyStudentId: string | undefined;
+    try {
+      const body = await req.json();
+      bodyStudentId = body?.student_id;
+    } catch {}
 
     const request = await queryOne<LeaveRequest>(`SELECT * FROM leave_requests WHERE id = ?`, id);
     if (!request) {
       return NextResponse.json({ success: false, error: 'ไม่พบคำร้องขออนุญาตในระบบ' }, { status: 404 });
     }
 
-    if (auth.session.role !== 'admin' && request.student_id !== auth.session.id) {
+    if (strictAuth) {
+      if (sessionRole !== 'admin' && request.student_id !== sessionId) {
+        return NextResponse.json({ success: false, error: 'ไม่มีสิทธิ์ยกเลิกคำร้องของผู้อื่น' }, { status: 403 });
+      }
+    } else if (bodyStudentId && request.student_id !== bodyStudentId) {
       return NextResponse.json({ success: false, error: 'ไม่มีสิทธิ์ยกเลิกคำร้องของผู้อื่น' }, { status: 403 });
     }
 

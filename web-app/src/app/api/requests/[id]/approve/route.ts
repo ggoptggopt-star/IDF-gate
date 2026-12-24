@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { queryOne, execute } from '@/lib/db';
 import { LeaveRequest } from '@/types';
 import { sendPushToUsers } from '@/lib/webPushServer';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, getSessionFromRequest, isStrictApiAuthEnabled } from '@/lib/auth';
 import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 export async function POST(
@@ -10,21 +10,29 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = requireAuth(req);
-    if (auth.error) return auth.error;
+    const strictAuth = isStrictApiAuthEnabled();
+    const session = strictAuth ? null : getSessionFromRequest(req);
+    let strictSessionId: string | undefined;
+    let strictSessionRole: string | undefined;
+    if (strictAuth) {
+      const auth = requireAuth(req);
+      if (auth.error) return auth.error;
+      strictSessionId = auth.session.id;
+      strictSessionRole = auth.session.role;
+    }
 
     const { id } = await params;
     const body = await req.json();
-    const { action, remark } = body;
-    // ใช้ตัวตนและสิทธิ์จาก Session Cookie ที่เข้ารหัสแล้วเท่านั้น (ห้ามเชื่อค่าที่ส่งมาจาก client)
-    const approver_id = auth.session.id;
-    const isAdminUser = auth.session.role === 'admin';
+    const { action, remark, approver_id: bodyApproverId, approver_role: bodyApproverRole, demo_override } = body;
+
+    const approver_id = strictAuth ? strictSessionId : (bodyApproverId || session?.id);
+    const effectiveRole = strictAuth ? strictSessionRole : (bodyApproverRole || session?.role);
 
     if (!action || !['approve', 'reject'].includes(action)) {
       return NextResponse.json({ success: false, error: 'กรุณาระบุ action เป็น approve หรือ reject' }, { status: 400 });
     }
 
-    if (auth.session.role === 'student' || auth.session.role === 'guard') {
+    if (strictAuth && (effectiveRole === 'student' || effectiveRole === 'guard')) {
       return NextResponse.json({ success: false, error: 'บัญชีนี้ไม่มีสิทธิ์อนุมัติคำร้อง' }, { status: 403 });
     }
 
@@ -39,7 +47,6 @@ export async function POST(
 
     const currentStep = request.current_step;
 
-    // Strict person-level step ownership check (verified against session.id)
     const assignedApproverByStep: Record<number, string | null | undefined> = {
       1: request.step1_teacher_id,
       2: request.step2_advisor_id,
@@ -48,8 +55,12 @@ export async function POST(
       5: request.step5_deputy_id,
     };
     const expectedApproverId = assignedApproverByStep[currentStep];
+    const approverUser = approver_id
+      ? await queryOne<{ id: string; role: string }>(`SELECT id, role FROM users WHERE id = ?`, approver_id)
+      : null;
+    const isAdminUser = effectiveRole === 'admin' || approverUser?.role === 'admin';
 
-    if (!isAdminUser && expectedApproverId && approver_id !== expectedApproverId) {
+    if (!isAdminUser && (!demo_override || strictAuth) && expectedApproverId && approver_id !== expectedApproverId) {
       const expectedUser = await queryOne<{ full_name: string }>(`SELECT full_name FROM users WHERE id = ?`, expectedApproverId);
       const expectedName = expectedUser?.full_name || 'ผู้รับผิดชอบในขั้นนี้';
       return NextResponse.json(

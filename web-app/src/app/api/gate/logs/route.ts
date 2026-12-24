@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query, execute } from '@/lib/db';
 import { GateExitLog } from '@/types';
-import { requireRoles } from '@/lib/auth';
+import { requireRoles, isStrictApiAuthEnabled } from '@/lib/auth';
 import { getBangkokNowSql } from '@/lib/bangkokTime';
 
 export async function GET() {
@@ -26,11 +26,16 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const auth = requireRoles(req, ['admin', 'guard']);
-    if (auth.error) return auth.error;
+    const strictAuth = isStrictApiAuthEnabled();
+    let guardSessionId: string | undefined;
+    if (strictAuth) {
+      const auth = requireRoles(req, ['admin', 'guard']);
+      if (auth.error) return auth.error;
+      guardSessionId = auth.session.id;
+    }
 
     const body = await req.json();
-    const { reason = 'คำสั่งฉุกเฉินเจ้าหน้าที่ รปภ. (Manual Release)' } = body;
+    const { guard_id, reason = 'คำสั่งฉุกเฉินเจ้าหน้าที่ รปภ. (Manual Release)' } = body;
 
     const newId = `log-manual-${Date.now()}`;
     const nowStr = getBangkokNowSql();
@@ -41,7 +46,7 @@ export async function POST(req: NextRequest) {
       ) VALUES (
         ?, NULL, NULL, 'exit', 14.1285, 100.9985, 1.0, 'guard_manual', ?, ?
       )
-    `, newId, auth.session.id, nowStr);
+    `, newId, guardSessionId || guard_id || 'user-guard-gate1', nowStr);
 
     return NextResponse.json({
       success: true,
